@@ -1,0 +1,10 @@
+# 編譯產物
+*.o
+*.skel.h
+a1_trace
+.output/
+# 實驗原始資料（只 commit summary CSV 和圖）
+results/raw/
+*.qcow2
+*.img
+trace.bin
