@@ -1,0 +1,16 @@
+# A1 experiment matrix - full version (physical machine).
+# Expanded per (lat_ns, iodepth) into:
+#   G0                      1 config   (no tracing)
+#   G1..G4 x probes         probe-count sweep
+#   G5     x sample_n       bpftime + hist mode + sampling, all 6 probes
+# Every round runs all configs once, in a new random order.
+groups:     [G0, G1, G2, G3, G4, G5]
+probes:     [1, 2, 4, 6]        # 1=push 2=+pop 4=+submit,done 6=+kick,notify
+sample_n:   [4, 16, 64]         # G5 only
+lat_ns:     [0, 10000, 100000]  # null-co latency per request
+iodepth:    [1, 32]
+rounds:     5
+warmup:     10                  # seconds of fio before the measured run
+runtime:    30                  # seconds of the measured fio run
+num_queues: 1                   # virtio-blk queues (A1 assumes 1)
+seed:       1                   # shuffle seed (round r uses seed + r)
