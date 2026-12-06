@@ -17,6 +17,8 @@ uprobe:$QEMU:virtio_notify                    { @n[\"6a virtio_notify\"] = count
 uprobe:$QEMU:virtio_notify_irqfd_deferred_fn  { @n[\"6b irqfd_deferred_fn\"] = count(); }
 "
 if [ "${1:-kernel}" = bpftime ]; then
+  # 清掉上一次留下的 shared memory 和鎖定檔（鎖定檔是別的使用者建立的話，root 也打不開）
+  rm -f /tmp/bpftime-shm-*.lock /dev/shm/bpftime*
   exec "$BPFTIME_DIR/bpftime" -i "$BPFTIME_DIR" load "$(command -v bpftrace)" -e "$PROG"
 else
   exec bpftrace -e "$PROG"
