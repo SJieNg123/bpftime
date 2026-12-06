@@ -1,10 +1,12 @@
 // SPDX-License-Identifier: GPL-2.0
 /*
- * A1 trace - step 6.5: ringbuf mode.
+ * A1 trace - step 6.6: ringbuf mode + histogram mode.
  *   kick->pop, pop->submit, submit->done, done->push  (per request)
  *   push->notify  (per interrupt: notify - most recent push)
- * Every matched request / notify is sent to userspace through a ringbuf;
- * userspace computes the deltas and builds the histogram.
+ * mode 0 (ringbuf): every matched request / notify is sent to userspace,
+ *                   which computes the deltas and builds the histogram.
+ * mode 1 (hist)   : the deltas are bucketed here, directly in the hist map.
+ * Both modes use a1_bucket() from a1_trace.h, so the CSVs are comparable.
  */
 #include <vmlinux.h>
 #include <bpf/bpf_helpers.h>
@@ -30,6 +32,9 @@
 #define S_MAX_P2N    15   /* max of (notify - most recent push) */
 #define S_RB_DROP    16   /* events lost because the ringbuf was full */
 #define S_NR         17
+
+/* set by the loader before load (lives in .rodata) */
+const volatile __u32 mode = 0;          /* 0 = ringbuf, 1 = hist */
 
 /* g[] indices: global state shared by the probes */
 #define G_LAST_KICK   0   /* time of the most recent kick */
@@ -61,6 +66,14 @@ struct {
     __type(value, u64);
 } g SEC(".maps");
 
+/* hist[stage * A1_NBUCKET + bucket] = count  (mode 1 only) */
+struct {
+    __uint(type, BPF_MAP_TYPE_ARRAY);
+    __uint(max_entries, A1_NSTAGE * A1_NBUCKET);
+    __type(key, u32);
+    __type(value, u64);
+} hist SEC(".maps");
+
 struct {
     __uint(type, BPF_MAP_TYPE_RINGBUF);
     __uint(max_entries, 1 << 22);   /* 4 MiB */
@@ -84,6 +97,31 @@ static __always_inline void stat_max(u32 idx, u64 d)
     u64 *v = slot(&stats, idx);
     if (v && d > *v)
         *v = d;
+}
+
+static __always_inline void record(u32 stage, u64 delta)
+{
+    u64 *v = slot(&hist, stage * A1_NBUCKET + a1_bucket(delta));
+    if (v)
+        *v += 1;
+}
+
+static __always_inline void send_event(u32 type, u64 t0, u64 t1, u64 t2,
+                                       u64 t3, u64 t4)
+{
+    struct a1_event *ev = bpf_ringbuf_reserve(&events, sizeof(*ev), 0);
+    if (!ev) {
+        stat_add(S_RB_DROP, 1);
+        return;
+    }
+    ev->type = type;
+    ev->pad = 0;
+    ev->t[0] = t0;
+    ev->t[1] = t1;
+    ev->t[2] = t2;
+    ev->t[3] = t3;
+    ev->t[4] = t4;
+    bpf_ringbuf_submit(ev, 0);
 }
 
 /* void virtio_queue_host_notifier_read(EventNotifier *n) */
@@ -187,18 +225,13 @@ int BPF_KPROBE(on_push, void *vq, void *elem, unsigned int len)
         stat_add(S_SUM_TOTAL, now - kick);
         stat_max(S_MAX_TOTAL, now - kick);
 
-        struct a1_event *ev = bpf_ringbuf_reserve(&events, sizeof(*ev), 0);
-        if (ev) {
-            ev->type = EV_REQ;
-            ev->pad = 0;
-            ev->t[0] = kick;
-            ev->t[1] = pop;
-            ev->t[2] = sub;
-            ev->t[3] = done;
-            ev->t[4] = now;
-            bpf_ringbuf_submit(ev, 0);
+        if (mode == 1) {
+            record(ST_K2P, pop - kick);
+            record(ST_P2S, sub - pop);
+            record(ST_S2D, done - sub);
+            record(ST_D2P, now - done);
         } else {
-            stat_add(S_RB_DROP, 1);
+            send_event(EV_REQ, kick, pop, sub, done, now);
         }
     }
     bpf_map_delete_elem(&inflight, &key);
@@ -225,19 +258,10 @@ int BPF_KPROBE(on_notify, void *opaque)
     stat_add(S_SUM_P2N, now - *lp);
     stat_max(S_MAX_P2N, now - *lp);
 
-    struct a1_event *ev = bpf_ringbuf_reserve(&events, sizeof(*ev), 0);
-    if (ev) {
-        ev->type = EV_NOTIFY;
-        ev->pad = 0;
-        ev->t[0] = *lp;
-        ev->t[1] = now;
-        ev->t[2] = 0;
-        ev->t[3] = 0;
-        ev->t[4] = 0;
-        bpf_ringbuf_submit(ev, 0);
-    } else {
-        stat_add(S_RB_DROP, 1);
-    }
+    if (mode == 1)
+        record(ST_P2N, now - *lp);
+    else
+        send_event(EV_NOTIFY, *lp, now, 0, 0, 0);
     *lp = 0;
     return 0;
 }

@@ -1,11 +1,14 @@
 // SPDX-License-Identifier: GPL-2.0
 /*
- * A1 trace loader - step 6.5: ringbuf mode + log-linear histogram CSV.
+ * A1 trace loader - step 6.6: --mode rb|hist, log-linear histogram CSV.
  *
- *   kernel uprobe : sudo ./a1_trace --qemu <qemu> [--out hist.csv]
+ *   kernel uprobe : sudo ./a1_trace --qemu <qemu> [--mode rb|hist] [--out hist.csv]
  *   bpftime       : sudo bpftime -i ~/.bpftime load ./a1_trace --qemu <qemu> ...
  *
- * CSV columns: stage,bucket,lo_ns,count  (only non-empty buckets)
+ * rb   : eBPF sends every event through a ringbuf, histogram built here.
+ * hist : eBPF fills the hist map itself; read once at the end.
+ * CSV columns (same for both modes): stage,bucket,lo_ns,count
+ * (only non-empty buckets)
  */
 #include <errno.h>
 #include <getopt.h>
@@ -33,7 +36,7 @@ static const char *stage_name[A1_NSTAGE] = { "k2p", "p2s", "s2d", "d2p", "p2n" }
 
 static volatile sig_atomic_t exiting;
 
-/* filled by the ringbuf callback */
+/* rb mode: filled by the ringbuf callback; hist mode: copied from the map */
 static unsigned long long hist[A1_NSTAGE][A1_NBUCKET];
 static unsigned long long ev_req, ev_notify, ev_bad;
 
@@ -54,8 +57,9 @@ static int libbpf_print_fn(enum libbpf_print_level level, const char *fmt,
 static void usage(const char *prog)
 {
     fprintf(stderr,
-            "usage: %s --qemu <path to qemu-system-x86_64> [--duration SEC] "
-            "[--out FILE.csv]\n"
+            "usage: %s --qemu <path to qemu-system-x86_64> [--mode rb|hist]\n"
+            "          [--duration SEC] [--out FILE.csv]\n"
+            "  --mode     rb (default) or hist\n"
             "  --duration 0 (default) = run until Ctrl+C\n",
             prog);
 }
@@ -94,6 +98,19 @@ static void read_stats(struct a1_trace_bpf *skel, unsigned long long *s)
         s[k] = 0;
         bpf_map_lookup_elem(fd, &k, &s[k]);
     }
+}
+
+/* hist mode: copy the eBPF histogram into hist[][] */
+static void read_hist(struct a1_trace_bpf *skel)
+{
+    int fd = bpf_map__fd(skel->maps.hist);
+    for (unsigned int st = 0; st < A1_NSTAGE; st++)
+        for (unsigned int b = 0; b < A1_NBUCKET; b++) {
+            unsigned int k = st * A1_NBUCKET + b;
+            unsigned long long v = 0;
+            bpf_map_lookup_elem(fd, &k, &v);
+            hist[st][b] = v;
+        }
 }
 
 static unsigned long long count_inflight(struct a1_trace_bpf *skel)
@@ -156,22 +173,33 @@ int main(int argc, char **argv)
         { "qemu", required_argument, NULL, 'q' },
         { "duration", required_argument, NULL, 'd' },
         { "out", required_argument, NULL, 'o' },
+        { "mode", required_argument, NULL, 'm' },
         { "help", no_argument, NULL, 'h' },
         { 0 }
     };
     const char *qemu = NULL, *out = NULL;
     char qemu_abs[PATH_MAX];
-    int duration = 0, c, err = 0;
+    int duration = 0, c, err = 0, mode = 0;
     struct a1_trace_bpf *skel = NULL;
     struct ring_buffer *rb = NULL;
     struct bpf_link *links[8] = { 0 };
     int nlinks = 0;
 
-    while ((c = getopt_long(argc, argv, "q:d:o:h", opts, NULL)) != -1) {
+    while ((c = getopt_long(argc, argv, "q:d:o:m:h", opts, NULL)) != -1) {
         switch (c) {
         case 'q': qemu = optarg; break;
         case 'd': duration = atoi(optarg); break;
         case 'o': out = optarg; break;
+        case 'm':
+            if (!strcmp(optarg, "rb"))
+                mode = 0;
+            else if (!strcmp(optarg, "hist"))
+                mode = 1;
+            else {
+                fprintf(stderr, "--mode must be rb or hist\n");
+                return 1;
+            }
+            break;
         case 'h': usage(argv[0]); return 0;
         default: usage(argv[0]); return 1;
         }
@@ -190,18 +218,27 @@ int main(int argc, char **argv)
     signal(SIGINT, on_signal);
     signal(SIGTERM, on_signal);
 
-    skel = a1_trace_bpf__open_and_load();
+    skel = a1_trace_bpf__open();
     if (!skel) {
-        fprintf(stderr, "failed to open/load BPF skeleton\n");
+        fprintf(stderr, "failed to open BPF skeleton\n");
         return 1;
     }
-
-    rb = ring_buffer__new(bpf_map__fd(skel->maps.events), handle_event,
-                          NULL, NULL);
-    if (!rb) {
-        err = -errno;
-        fprintf(stderr, "failed to create ring buffer: %s\n", strerror(errno));
+    skel->rodata->mode = mode;          /* must be set before load */
+    err = a1_trace_bpf__load(skel);
+    if (err) {
+        fprintf(stderr, "failed to load BPF skeleton: %d\n", err);
         goto out;
+    }
+
+    if (mode == 0) {
+        rb = ring_buffer__new(bpf_map__fd(skel->maps.events), handle_event,
+                              NULL, NULL);
+        if (!rb) {
+            err = -errno;
+            fprintf(stderr, "failed to create ring buffer: %s\n",
+                    strerror(errno));
+            goto out;
+        }
     }
 
     struct {
@@ -233,7 +270,8 @@ int main(int argc, char **argv)
                probes[i].ret ? "(uretprobe)" : "(uprobe)");
     }
     printf("qemu: %s\n", qemu_abs);
-    printf("mode: ringbuf   out: %s\n", out ? out : "(none)");
+    printf("mode: %s   out: %s\n", mode ? "hist" : "ringbuf",
+           out ? out : "(none)");
     printf("waiting for I/O ... (Ctrl+C to stop)\n");
     fflush(stdout);
 
@@ -241,11 +279,15 @@ int main(int argc, char **argv)
     double t0 = now_sec();
     int sec = 0;
     while (!exiting) {
-        int r = ring_buffer__poll(rb, 100 /* ms */);
-        if (r < 0 && r != -EINTR) {
-            fprintf(stderr, "ring_buffer__poll failed: %d\n", r);
-            err = r;
-            break;
+        if (rb) {
+            int r = ring_buffer__poll(rb, 100 /* ms */);
+            if (r < 0 && r != -EINTR) {
+                fprintf(stderr, "ring_buffer__poll failed: %d\n", r);
+                err = r;
+                break;
+            }
+        } else {
+            usleep(100 * 1000);
         }
         if (now_sec() - t0 < sec + 1)
             continue;
@@ -266,7 +308,10 @@ int main(int argc, char **argv)
         if (duration > 0 && sec >= duration)
             break;
     }
-    ring_buffer__consume(rb);   /* drain what is left */
+    if (rb)
+        ring_buffer__consume(rb);   /* drain what is left */
+    else
+        read_hist(skel);
 
     read_stats(skel, s);
     unsigned long long m = s[S_MATCHED] ? s[S_MATCHED] : 1;
@@ -287,9 +332,20 @@ int main(int argc, char **argv)
            "p2n_samples=%llu\n",
            s[S_KICK], s[S_KICK] / pops, s[S_NOTIFY], s[S_NOTIFY] / pops,
            s[S_P2N_N]);
-    printf("FINAL ringbuf: req_events=%llu (matched=%llu) notify_events=%llu "
-           "(p2n_samples=%llu) drop=%llu bad_events=%llu\n",
-           ev_req, s[S_MATCHED], ev_notify, s[S_P2N_N], s[S_RB_DROP], ev_bad);
+    if (mode == 0) {
+        printf("FINAL ringbuf: req_events=%llu (matched=%llu) notify_events=%llu "
+               "(p2n_samples=%llu) drop=%llu bad_events=%llu\n",
+               ev_req, s[S_MATCHED], ev_notify, s[S_P2N_N], s[S_RB_DROP],
+               ev_bad);
+    } else {
+        unsigned long long hk = 0, hn = 0;
+        for (int b = 0; b < A1_NBUCKET; b++) {
+            hk += hist[ST_K2P][b];
+            hn += hist[ST_P2N][b];
+        }
+        printf("FINAL hist: req_samples=%llu (matched=%llu) notify_samples=%llu "
+               "(p2n_samples=%llu)\n", hk, s[S_MATCHED], hn, s[S_P2N_N]);
+    }
     printf("FINAL check: sum(k2p..d2p)-total = %lld ns\n",
            (long long)(sum4 - s[S_SUM_TOTAL]));
     printf("FINAL %-4s %10s %12s %12s %12s\n", "stg", "count", "mean_ns",
