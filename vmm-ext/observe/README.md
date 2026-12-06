@@ -58,3 +58,27 @@ bpftime 模式：先 `sudo scripts/t2_count.sh bpftime`，再用 `QEMU_WRAPPER="
 bpftime agent 初始化時會以 O_CREAT 開啟 `/tmp/bpftime-shm-bpftime_maps_shm.lock`。如果這個檔案是別的使用者建立的，在 `fs.protected_regular=2`（Ubuntu 預設）下，即使是 root 也會開啟失敗。agent 不會輸出任何 log 就放棄初始化，結果是 probe 完全不觸發。
 
 解法：切換身分執行 bpftime 前，先執行 `sudo rm -f /tmp/bpftime-shm-*.lock /dev/shm/bpftime*`。`t2_count.sh` 的 bpftime 模式已經會自動處理。
+
+## T4：端到端 overhead（VMware，僅供功能驗證）
+
+`scripts/t4_quick.sh 3 30`：三組各 3 輪、每輪打亂順序，fio randread 4k、iodepth 32、30 秒。追蹤程式暫用 t2_count.sh。
+
+| 組別 | IOPS 平均 | 標準差 |
+|---|---|---|
+| G0 不追蹤 | 21,156 | 1,642 |
+| G2 kernel uprobe | 15,475 | 287 |
+| G3 bpftime | 50,481 | 3,400 |
+
+G3 比 G0 快 2.4 倍，而且是系統性差異。用 `scripts/t4_diag.sh 2 30` 診斷，額外記錄每個 request 的 guest 中斷數（guest `/proc/interrupts`）和 VM exit 數（L1 `/sys/kernel/debug/kvm/exits`），兩者都不會干擾 QEMU：
+
+| 組別 | IOPS | 中斷／request | exit／request |
+|---|---|---|---|
+| G0 不追蹤 | 21,116 | 0.323 | 0.58 |
+| G0p bpftime agent 啟動、I/O 路徑無 probe | 21,510 | 0.318 | 0.57 |
+| G3 bpftime、8 個 probe | 46,861 | 0.102 | 0.23 |
+
+結論：
+
+1. G0p 與 G0 相同：bpftime agent 本身不會改變 QEMU 的行為，G0 仍是有效基準。
+2. G3 的中斷和 exit 大幅減少：probe 讓 iothread 稍慢，guest 累積更多 request 才 kick、QEMU 一次中斷處理更多完成，批次變大。巢狀虛擬化下每次 exit 都非常昂貴，省下的 exit 遠多於 probe 的開銷，所以 IOPS 反而上升。G2 的開銷大到 iothread 成為瓶頸，沒有這個效果。
+3. 在 VMware 裡不能用 IOPS 衡量追蹤開銷。正式實驗（實體機）要同時記錄中斷／request 和 exit／request，用來解釋反常的結果。
