@@ -26,6 +26,15 @@
  */
 #define A1_NBUCKET  128
 
+/* --probes: which hooks are attached (bit mask) */
+#define P_KICK      (1u << 0)   /* virtio_queue_host_notifier_read */
+#define P_POP       (1u << 1)   /* virtqueue_pop (uretprobe) */
+#define P_SUBMIT    (1u << 2)   /* blk_aio_preadv + blk_aio_pwritev */
+#define P_DONE      (1u << 3)   /* virtio_blk_rw_complete */
+#define P_PUSH      (1u << 4)   /* virtqueue_push */
+#define P_NOTIFY    (1u << 5)   /* virtio_notify_irqfd_deferred_fn */
+#define P_ALL       0x3fu
+
 /* ringbuf event */
 #define EV_REQ      0   /* t[0..4] = kick, pop, submit, done, push */
 #define EV_NOTIFY   1   /* t[0] = last push, t[1] = notify */
@@ -56,6 +65,25 @@ static __always_inline unsigned int a1_bucket(unsigned long long ns)
     unsigned int e = a1_log2(ns);                     /* e >= 2 */
     unsigned int idx = 4 * (e - 1) + (unsigned int)((ns >> (e - 2)) & 3);
     return idx < A1_NBUCKET ? idx : A1_NBUCKET - 1;
+}
+
+/*
+ * Timestamps of hooks that are not attached stay 0.  Check that the
+ * non-zero ones (kick, pop, submit, done, push) never go backwards.
+ */
+static __always_inline int a1_out_of_order(unsigned long long a,
+                                           unsigned long long b,
+                                           unsigned long long c,
+                                           unsigned long long d,
+                                           unsigned long long e)
+{
+    unsigned long long prev = 0;
+    if (a) { prev = a; }
+    if (b) { if (b < prev) return 1; prev = b; }
+    if (c) { if (c < prev) return 1; prev = c; }
+    if (d) { if (d < prev) return 1; prev = d; }
+    if (e) { if (e < prev) return 1; }
+    return 0;
 }
 
 /* smallest value that falls into bucket i (userspace only) */

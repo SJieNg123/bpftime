@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0
 /*
- * A1 trace - step 6.7: ringbuf / histogram mode + sampling.
+ * A1 trace - step 6.8: ringbuf / histogram mode, sampling, probe selection.
  *   kick->pop, pop->submit, submit->done, done->push  (per request)
  *   push->notify  (per interrupt: notify - most recent push)
  * mode 0 (ringbuf): every matched request / notify is sent to userspace,
@@ -10,6 +10,8 @@
  * sample_n > 1: only every N-th popped request (and every N-th notify) is
  * traced; the others are skipped right at pop, so later probes find nothing
  * in inflight and return early.
+ * probe_mask: hooks that are not attached leave their timestamp at 0; a
+ * stage is recorded only when both of its ends are attached.
  */
 #include <vmlinux.h>
 #include <bpf/bpf_helpers.h>
@@ -39,6 +41,7 @@
 /* set by the loader before load (lives in .rodata) */
 const volatile __u32 mode = 0;          /* 0 = ringbuf, 1 = hist */
 const volatile __u32 sample_n = 1;      /* trace 1 of every N requests */
+const volatile __u32 probe_mask = P_ALL; /* P_* bits of attached hooks */
 
 /* g[] indices: global state shared by the probes */
 #define G_LAST_KICK   0   /* time of the most recent kick */
@@ -231,24 +234,39 @@ int BPF_KPROBE(on_push, void *vq, void *elem, unsigned int len)
         return 0;
 
     u64 kick = ts->kick, pop = ts->pop, sub = ts->submit, done = ts->done;
-    if (kick == 0 || pop == 0 || sub == 0 || done == 0) {
+    /* a timestamp is required only if its hook is attached */
+    int missing = ((probe_mask & P_KICK) && !kick) ||
+                  ((probe_mask & P_POP) && !pop) ||
+                  ((probe_mask & P_SUBMIT) && !sub) ||
+                  ((probe_mask & P_DONE) && !done);
+    if (missing) {
         stat_add(S_PARTIAL, 1);         /* e.g. GET_ID: no block I/O */
-    } else if (pop < kick || sub < pop || done < sub || now < done) {
+    } else if (a1_out_of_order(kick, pop, sub, done, now)) {
         stat_add(S_BAD, 1);
     } else {
         stat_add(S_MATCHED, 1);
-        stat_add(S_SUM_K2P, pop - kick);
-        stat_add(S_SUM_P2S, sub - pop);
-        stat_add(S_SUM_S2D, done - sub);
-        stat_add(S_SUM_D2P, now - done);
-        stat_add(S_SUM_TOTAL, now - kick);
-        stat_max(S_MAX_TOTAL, now - kick);
+        if (kick && pop)
+            stat_add(S_SUM_K2P, pop - kick);
+        if (pop && sub)
+            stat_add(S_SUM_P2S, sub - pop);
+        if (sub && done)
+            stat_add(S_SUM_S2D, done - sub);
+        if (done)
+            stat_add(S_SUM_D2P, now - done);
+        if (kick && pop && sub && done) {
+            stat_add(S_SUM_TOTAL, now - kick);
+            stat_max(S_MAX_TOTAL, now - kick);
+        }
 
         if (mode == 1) {
-            record(ST_K2P, pop - kick);
-            record(ST_P2S, sub - pop);
-            record(ST_S2D, done - sub);
-            record(ST_D2P, now - done);
+            if (kick && pop)
+                record(ST_K2P, pop - kick);
+            if (pop && sub)
+                record(ST_P2S, sub - pop);
+            if (sub && done)
+                record(ST_S2D, done - sub);
+            if (done)
+                record(ST_D2P, now - done);
         } else {
             send_event(EV_REQ, kick, pop, sub, done, now);
         }
