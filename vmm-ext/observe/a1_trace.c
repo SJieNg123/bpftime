@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0
 /*
- * A1 trace loader - step 6.3: pop, submit, done, push (3 stages).
+ * A1 trace loader - step 6.4: six hooks, five stages.
  *
  *   kernel uprobe : sudo ./a1_trace --qemu <qemu-system-x86_64>
  *   bpftime       : sudo bpftime -i ~/.bpftime load ./a1_trace --qemu <...>
@@ -20,8 +20,9 @@
 
 /* must match a1_trace.bpf.c */
 enum {
-    S_PUSH, S_POP, S_MATCHED, S_PARTIAL, S_BAD,
-    S_SUM_TOTAL, S_SUM_P2S, S_SUM_S2D, S_SUM_D2P, S_MAX_TOTAL, S_NR
+    S_PUSH, S_POP, S_KICK, S_NOTIFY, S_MATCHED, S_PARTIAL, S_BAD,
+    S_SUM_K2P, S_SUM_P2S, S_SUM_S2D, S_SUM_D2P, S_SUM_TOTAL, S_MAX_TOTAL,
+    S_P2N_N, S_SUM_P2N, S_MAX_P2N, S_NR
 };
 
 static volatile sig_atomic_t exiting;
@@ -119,11 +120,13 @@ int main(int argc, char **argv)
         const char *func;
         bool ret;
     } probes[] = {
+        { skel->progs.on_kick, "virtio_queue_host_notifier_read", false },
         { skel->progs.on_pop_ret, "virtqueue_pop", true },
         { skel->progs.on_submit_r, "blk_aio_preadv", false },
         { skel->progs.on_submit_w, "blk_aio_pwritev", false },
         { skel->progs.on_done, "virtio_blk_rw_complete", false },
         { skel->progs.on_push, "virtqueue_push", false },
+        { skel->progs.on_notify, "virtio_notify_irqfd_deferred_fn", false },
     };
     for (size_t i = 0; i < sizeof(probes) / sizeof(probes[0]); i++) {
         LIBBPF_OPTS(bpf_uprobe_opts, uo, .func_name = probes[i].func,
@@ -137,7 +140,7 @@ int main(int argc, char **argv)
             goto out;
         }
         links[nlinks++] = l;
-        printf("attached: %-24s %s\n", probes[i].func,
+        printf("attached: %-32s %s\n", probes[i].func,
                probes[i].ret ? "(uretprobe)" : "(uprobe)");
     }
     printf("qemu: %s\n", qemu_abs);
@@ -149,13 +152,15 @@ int main(int argc, char **argv)
         sleep(1);
         read_stats(skel, s);
         unsigned long long dm = s[S_MATCHED] - p[S_MATCHED];
-#define AVG(i) (dm ? (s[i] - p[i]) / dm : 0)
-        printf("t=%4ds push=%llu matched=%llu partial=%llu bad=%llu | "
-               "avg ns: total=%llu p2s=%llu s2d=%llu d2p=%llu (+%llu/s)\n",
+        unsigned long long dn = s[S_P2N_N] - p[S_P2N_N];
+#define D(i) (s[i] - p[i])
+        printf("t=%4ds push=%llu matched=%llu partial=%llu bad=%llu | avg ns: "
+               "k2p=%llu p2s=%llu s2d=%llu d2p=%llu p2n=%llu (+%llu/s)\n",
                sec, s[S_PUSH], s[S_MATCHED], s[S_PARTIAL], s[S_BAD],
-               AVG(S_SUM_TOTAL), AVG(S_SUM_P2S), AVG(S_SUM_S2D),
-               AVG(S_SUM_D2P), dm);
-#undef AVG
+               dm ? D(S_SUM_K2P) / dm : 0, dm ? D(S_SUM_P2S) / dm : 0,
+               dm ? D(S_SUM_S2D) / dm : 0, dm ? D(S_SUM_D2P) / dm : 0,
+               dn ? D(S_SUM_P2N) / dn : 0, dm);
+#undef D
         fflush(stdout);
         memcpy(p, s, sizeof(s));
         if (duration > 0 && sec >= duration)
@@ -164,16 +169,25 @@ int main(int argc, char **argv)
 
     read_stats(skel, s);
     unsigned long long m = s[S_MATCHED] ? s[S_MATCHED] : 1;
-    unsigned long long sum3 = s[S_SUM_P2S] + s[S_SUM_S2D] + s[S_SUM_D2P];
+    unsigned long long n = s[S_P2N_N] ? s[S_P2N_N] : 1;
+    unsigned long long sum4 = s[S_SUM_K2P] + s[S_SUM_P2S] + s[S_SUM_S2D] +
+                              s[S_SUM_D2P];
+    double pops = s[S_POP] ? (double)s[S_POP] : 1.0;
     printf("FINAL push=%llu pop=%llu matched=%llu partial=%llu bad=%llu "
            "inflight_left=%llu\n",
            s[S_PUSH], s[S_POP], s[S_MATCHED], s[S_PARTIAL], s[S_BAD],
            count_inflight(skel));
-    printf("FINAL avg ns: total=%llu p2s=%llu s2d=%llu d2p=%llu max_total=%llu\n",
-           s[S_SUM_TOTAL] / m, s[S_SUM_P2S] / m, s[S_SUM_S2D] / m,
-           s[S_SUM_D2P] / m, s[S_MAX_TOTAL]);
-    printf("FINAL check: sum(stages)-total = %lld ns\n",
-           (long long)(sum3 - s[S_SUM_TOTAL]));
+    printf("FINAL kick=%llu (%.3f/req) notify=%llu (%.3f/req) "
+           "p2n_samples=%llu\n",
+           s[S_KICK], s[S_KICK] / pops, s[S_NOTIFY], s[S_NOTIFY] / pops,
+           s[S_P2N_N]);
+    printf("FINAL avg ns: k2p=%llu p2s=%llu s2d=%llu d2p=%llu p2n=%llu\n",
+           s[S_SUM_K2P] / m, s[S_SUM_P2S] / m, s[S_SUM_S2D] / m,
+           s[S_SUM_D2P] / m, s[S_SUM_P2N] / n);
+    printf("FINAL kick->push avg=%lluns max=%lluns | p2n max=%lluns\n",
+           s[S_SUM_TOTAL] / m, s[S_MAX_TOTAL], s[S_MAX_P2N]);
+    printf("FINAL check: sum(k2p..d2p)-total = %lld ns\n",
+           (long long)(sum4 - s[S_SUM_TOTAL]));
 
 out:
     for (int i = 0; i < nlinks; i++)

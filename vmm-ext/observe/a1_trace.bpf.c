@@ -1,26 +1,37 @@
 // SPDX-License-Identifier: GPL-2.0
 /*
- * A1 trace - step 6.3: pop, submit, done, push.
- * Split pop->push into pop->submit, submit->done, done->push.
+ * A1 trace - step 6.4: all six hooks, five stages.
+ *   kick->pop, pop->submit, submit->done, done->push  (per request)
+ *   push->notify  (per interrupt: notify - most recent push)
  */
 #include <vmlinux.h>
 #include <bpf/bpf_helpers.h>
 #include <bpf/bpf_tracing.h>
 
 /* stats[] indices (must match a1_trace.c) */
-#define S_PUSH       0   /* virtqueue_push calls */
-#define S_POP        1   /* virtqueue_pop returned non-NULL */
-#define S_MATCHED    2   /* push with pop/submit/done all present, in order */
-#define S_PARTIAL    3   /* push found pop but submit or done missing */
-#define S_BAD        4   /* timestamps out of order (negative delta) */
-#define S_SUM_TOTAL  5   /* sum pop->push (ns), matched only */
-#define S_SUM_P2S    6   /* sum pop->submit */
-#define S_SUM_S2D    7   /* sum submit->done */
-#define S_SUM_D2P    8   /* sum done->push */
-#define S_MAX_TOTAL  9   /* max pop->push */
-#define S_NR        10
+#define S_PUSH        0   /* virtqueue_push calls */
+#define S_POP         1   /* virtqueue_pop returned non-NULL */
+#define S_KICK        2   /* virtio_queue_host_notifier_read calls */
+#define S_NOTIFY      3   /* virtio_notify_irqfd_deferred_fn calls */
+#define S_MATCHED     4   /* push with kick/pop/submit/done all present, in order */
+#define S_PARTIAL     5   /* push found pop but some timestamp missing */
+#define S_BAD         6   /* timestamps out of order (negative delta) */
+#define S_SUM_K2P     7   /* sum kick->pop (ns), matched only */
+#define S_SUM_P2S     8   /* sum pop->submit */
+#define S_SUM_S2D     9   /* sum submit->done */
+#define S_SUM_D2P    10   /* sum done->push */
+#define S_SUM_TOTAL  11   /* sum kick->push */
+#define S_MAX_TOTAL  12   /* max kick->push */
+#define S_P2N_N      13   /* notifies that had a new push since the last one */
+#define S_SUM_P2N    14   /* sum of (notify - most recent push) */
+#define S_MAX_P2N    15   /* max of (notify - most recent push) */
+#define S_NR         16
 
-/* per-request timestamps; kick is filled in a later step */
+/* g[] indices: global state shared by the probes */
+#define G_LAST_KICK   0   /* time of the most recent kick */
+#define G_LAST_PUSH   1   /* most recent push not yet notified, 0 = none */
+#define G_NR          2
+
 struct req_ts {
     u64 kick, pop, submit, done;
 };
@@ -39,19 +50,42 @@ struct {
     __type(value, u64);
 } stats SEC(".maps");
 
-/* only the iothread runs these probes, so plain (non-atomic) updates */
+struct {
+    __uint(type, BPF_MAP_TYPE_ARRAY);
+    __uint(max_entries, G_NR);
+    __type(key, u32);
+    __type(value, u64);
+} g SEC(".maps");
+
+/* all probes run in the single iothread, so plain (non-atomic) updates */
+static __always_inline u64 *slot(void *map, u32 idx)
+{
+    return bpf_map_lookup_elem(map, &idx);
+}
+
 static __always_inline void stat_add(u32 idx, u64 d)
 {
-    u64 *v = bpf_map_lookup_elem(&stats, &idx);
+    u64 *v = slot(&stats, idx);
     if (v)
         *v += d;
 }
 
 static __always_inline void stat_max(u32 idx, u64 d)
 {
-    u64 *v = bpf_map_lookup_elem(&stats, &idx);
+    u64 *v = slot(&stats, idx);
     if (v && d > *v)
         *v = d;
+}
+
+/* void virtio_queue_host_notifier_read(EventNotifier *n) */
+SEC("uprobe")
+int BPF_KPROBE(on_kick, void *n)
+{
+    u64 *lk = slot(&g, G_LAST_KICK);
+    if (lk)
+        *lk = bpf_ktime_get_ns();
+    stat_add(S_KICK, 1);
+    return 0;
 }
 
 /* void *virtqueue_pop(VirtQueue *vq, size_t sz)  -> VirtIOBlockReq* */
@@ -62,8 +96,11 @@ int BPF_KRETPROBE(on_pop_ret, void *req)
         return 0;               /* queue empty */
     struct req_ts ts = {};
     u64 key = (u64)req;
+    u64 *lk = slot(&g, G_LAST_KICK);
 
     ts.pop = bpf_ktime_get_ns();
+    if (lk)
+        ts.kick = *lk;          /* the kick whose handler is popping now */
     bpf_map_update_elem(&inflight, &key, &ts, BPF_ANY);
     stat_add(S_POP, 1);
     return 0;
@@ -74,8 +111,7 @@ int BPF_KRETPROBE(on_pop_ret, void *req)
  *     QEMUIOVector *qiov, BdrvRequestFlags flags,
  *     BlockCompletionFunc *cb, void *opaque)
  * opaque is the 6th argument = r9 on x86-64.
- * The AHCI system disk also calls these; its opaque is not in inflight,
- * so the lookup simply fails and we skip it.
+ * The AHCI system disk also calls these; its opaque is not in inflight.
  */
 static __always_inline int mark_submit(struct pt_regs *ctx)
 {
@@ -118,24 +154,54 @@ int BPF_KPROBE(on_push, void *vq, void *elem, unsigned int len)
     struct req_ts *ts;
 
     stat_add(S_PUSH, 1);
+
+    /* every push (also partial ones) can trigger the next notify */
+    u64 *lp = slot(&g, G_LAST_PUSH);
+    if (lp)
+        *lp = now;
+
     ts = bpf_map_lookup_elem(&inflight, &key);
     if (!ts)
         return 0;
 
-    u64 pop = ts->pop, sub = ts->submit, done = ts->done;
-    if (pop == 0 || sub == 0 || done == 0) {
+    u64 kick = ts->kick, pop = ts->pop, sub = ts->submit, done = ts->done;
+    if (kick == 0 || pop == 0 || sub == 0 || done == 0) {
         stat_add(S_PARTIAL, 1);         /* e.g. GET_ID: no block I/O */
-    } else if (sub < pop || done < sub || now < done) {
+    } else if (pop < kick || sub < pop || done < sub || now < done) {
         stat_add(S_BAD, 1);
     } else {
         stat_add(S_MATCHED, 1);
-        stat_add(S_SUM_TOTAL, now - pop);
+        stat_add(S_SUM_K2P, pop - kick);
         stat_add(S_SUM_P2S, sub - pop);
         stat_add(S_SUM_S2D, done - sub);
         stat_add(S_SUM_D2P, now - done);
-        stat_max(S_MAX_TOTAL, now - pop);
+        stat_add(S_SUM_TOTAL, now - kick);
+        stat_max(S_MAX_TOTAL, now - kick);
     }
     bpf_map_delete_elem(&inflight, &key);
+    return 0;
+}
+
+/*
+ * static void virtio_notify_irqfd_deferred_fn(void *opaque)
+ * One interrupt may cover several pushes.  Pushes whose notification the
+ * guest suppressed (event idx) can wait for a much later interrupt, or be
+ * reaped by the guest with no interrupt at all, so only the most recent
+ * push is settled here (one sample per interrupt).
+ */
+SEC("uprobe")
+int BPF_KPROBE(on_notify, void *opaque)
+{
+    u64 now = bpf_ktime_get_ns();
+    u64 *lp = slot(&g, G_LAST_PUSH);
+
+    stat_add(S_NOTIFY, 1);
+    if (!lp || *lp == 0 || now < *lp)
+        return 0;
+    stat_add(S_P2N_N, 1);
+    stat_add(S_SUM_P2N, now - *lp);
+    stat_max(S_MAX_P2N, now - *lp);
+    *lp = 0;
     return 0;
 }
 
