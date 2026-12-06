@@ -1,0 +1,12 @@
+# A1 experiment matrix - quick version (VMware functional check only).
+# 1 + 4*2 + 1 = 10 runs, about 8 minutes.  Numbers from VMware are NOT results.
+groups:     [G0, G1, G2, G3, G4, G5]
+probes:     [1, 6]
+sample_n:   [16]
+lat_ns:     [0]
+iodepth:    [32]
+rounds:     1
+warmup:     3
+runtime:    5
+num_queues: 1
+seed:       1
