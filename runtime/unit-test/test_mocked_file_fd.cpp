@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: MIT */
 #include "catch2/catch_test_macros.hpp"
+#include <catch2/generators/catch_generators.hpp>
 
 #if defined(__linux__)
 #include "bpftime_shm.hpp"
@@ -319,6 +320,39 @@ TEST_CASE("synthetic fs private directory is removed at normal exit",
 		std::filesystem::exists(std::filesystem::path(buffer), ec));
 }
 
+#if defined(__x86_64__) || defined(__aarch64__)
+TEST_CASE("uprobe proc fd paths retain their backing file after close",
+          "[syscall-server][uprobe][proc-fd]")
+{
+	shm_fixture fixture;
+	syscall_context ctx;
+	int source_fd = open("/proc/self/exe", O_RDONLY | O_CLOEXEC);
+	REQUIRE(source_fd >= 0);
+	BOOST_SCOPE_EXIT_ALL(&) { if (source_fd >= 0) close(source_fd); };
+	const std::string proc_path =
+		"/proc/self/fd/" + std::to_string(source_fd);
+	const std::string backing = std::filesystem::read_symlink(proc_path);
+	const bool use_proc_fd = GENERATE(false, true);
+	const std::string path = use_proc_fd ? proc_path : backing;
+	perf_event_attr attr = {};
+	attr.type = (uint32_t)bpftime::determine_uprobe_perf_type();
+	attr.config1 = (uint64_t)(uintptr_t)path.c_str();
+	attr.config2 = 0x10;
+	const int id = ctx.handle_perfevent(&attr, getpid(), -1, -1, 0);
+	REQUIRE(id >= 0);
+	REQUIRE(close(source_fd) == 0);
+	source_fd = -1;
+	const auto *manager = bpftime::shm_holder.global_shared_memory.get_manager();
+	REQUIRE(manager != nullptr);
+	const auto &perf = std::get<bpftime::bpf_perf_event_handler>(
+		manager->get_handler(id));
+	const auto &uprobe = std::get<bpftime::uprobe_perf_event_data>(perf.data);
+	REQUIRE(std::string(uprobe._module_name.c_str()) == backing);
+	REQUIRE(uprobe.pid == getpid());
+	REQUIRE(uprobe.offset == attr.config2);
+}
+#endif
+
 TEST_CASE("uprobe map_files EPERM fallback stores logical backing path",
 	  "[rootless][map_files][uprobe]")
 {
@@ -410,5 +444,47 @@ TEST_CASE("uprobe map_files EPERM fallback stores logical backing path",
 	REQUIRE(WIFEXITED(status));
 	REQUIRE(WEXITSTATUS(status) == 0);
 	REQUIRE(std::string(resolved, total) == tmp_path);
+}
+
+TEST_CASE("unavailable tracefs probe event lists are readable empty snapshots",
+	  "[syscall-server][tracefs-event-lists]")
+{
+	const char *path = GENERATE(
+		"/sys/kernel/tracing/kprobe_events",
+		"/sys/kernel/tracing/uprobe_events",
+		"/sys/kernel/debug/tracing/kprobe_events",
+		"/sys/kernel/debug/tracing/uprobe_events");
+	shm_fixture fixture;
+	syscall_context ctx;
+	int native = open(path, O_RDONLY | O_CLOEXEC);
+	if (native >= 0) {
+		REQUIRE(close(native) == 0);
+		CHECK_FALSE(bpftime::get_synthetic_file_content(path).has_value());
+		return;
+	}
+	int fd = ctx.handle_openat(AT_FDCWD, path, O_RDONLY | O_CLOEXEC, 0);
+	REQUIRE(fd >= 0);
+	char byte = 0;
+	CHECK(read(fd, &byte, 1) == 0);
+	CHECK((fcntl(fd, F_GETFD) & FD_CLOEXEC) != 0);
+	REQUIRE(close(fd) == 0);
+	FILE *stream = ctx.handle_fopen(path, "re");
+	REQUIRE(stream != nullptr);
+	CHECK(fgetc(stream) == EOF);
+	REQUIRE(fclose(stream) == 0);
+
+	// Opening for writing must keep the native result, not expose a
+	// writable cached snapshot. No command is written to a real tracefs.
+	native = open(path, O_WRONLY | O_CLOEXEC);
+	const int native_error = errno;
+	fd = ctx.handle_open(path, O_WRONLY | O_CLOEXEC, 0);
+	const int mock_error = errno;
+	CHECK((fd >= 0) == (native >= 0));
+	if (native < 0)
+		CHECK(mock_error == native_error);
+	else
+		CHECK(close(native) == 0);
+	if (fd >= 0)
+		CHECK(close(fd) == 0);
 }
 #endif

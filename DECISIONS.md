@@ -2,6 +2,20 @@
 
 Newest first. Read before starting a change. A pull request that reverses an entry is a design problem until a maintainer decides again. Every entry quotes the maintainer verbatim; changing a decision means adding a new entry.
 
+- **2026-11-29: accept MEMLOCK setup for loaders served by the userspace syscall server.** bpftime maps reside in shared memory. A permission-denied current-process MEMLOCK setter is acknowledged in pure userspace mode, with native validation and truthful physical-limit queries. Mixed kernel mode and other resources remain native. The unchanged eCapture release is the integration target.
+  > 你要确保这些做好并且部署好, 总之想办法测试
+
+- **2026-11-29: helper 80 uses a process-wide cgroup-v2 identity snapshot** (tracking #1083; direction relayed November 30). The maintainer asked:
+  > 这个怎么办? 不能缓存?
+
+  The relayed decision selects the #996 PID-namespace pattern: resolve `/proc/self/cgroup` and the cgroup directory inode on a cold call, publish a process-wide atomic ID, and reset it in the existing atfork child handler. Later calls use the snapshot without filesystem work. Cgroup migration after publication deliberately keeps the parent using its old ID, including per-thread moves; a fork child or new executable starts a new cache; document this difference from the kernel's per-call `task_dfl_cgroup(current)` lookup. Concurrent cold calls may resolve before the first publication, which wins. This permits the cold filesystem work; it adds no per-event syscall, new lock, thread or constructor.
+
+- **2026-11-28: submit changes directly as pull requests; an issue is optional.** This supersedes the issue-first channel in the 2026-11-26 agreement entry below. Describe the problem, design, validation and any open design questions in the pull request. Existing prior-agreement requirements for new mechanisms and locks remain in force; record or link that agreement in the pull request. Approvals already recorded in an issue or pull-request comment remain valid.
+  > 1 小时上限截断? 以后不需要开 issue, 记住, bpftime 里面误导的规则要改改. 直接开 PR 就好,
+
+- **2026-11-28: forbid unnecessary mock tests; exercise real binaries, shared memory, and runtime paths directly.** Regression and integration tests must run the real `bpftime` libraries, shared-memory handlers, BPF maps/helpers, attach backends, and target workloads rather than fake CLI/script stubs, `sed`/`awk`-sliced production scripts, source-text regex checks, or mock harnesses that substitute away the component under test. Fault injection is reserved strictly for deterministic crash or OS failure states (such as `fork` + `SIGKILL`/`SIGSEGV` while holding a shared-memory lock) that normal execution cannot trigger reliably.
+  > 记住, 禁止不必要的 mock 测试, 这个话也需要作为规则提交到仓库
+
 - **2026-11-27: one shared-memory slot per CPU, leased lazily across the outermost `bpftime_prog_exec`, borrowing the next free slot when a preempted holder has it** (#1028; supersedes the 2026-11-27 `#1001` lock-free `PERCPU_ARRAY` entry below and registers `bpftime_vcpu_locks` in L1 of `robust_shm_mutex.hpp`).
   - **Problem.** Userspace cannot disable kernel preemption like `preempt_disable()`. An unguarded per-CPU slot lets a timer-preempted thread and the incoming thread on the same core clobber multi-tail-call `PERCPU_ARRAY` scratch state, such as 16 KB stack-unwinder records.
   - **Slots.** Instead of unconditional entry locks (`#730`/`#937`) or a global lock, `bpftime_shm` holds one `robust_shm_recovering_mutex` slot per possible CPU (`bpftime_vcpu_locks`).
@@ -102,10 +116,6 @@ Newest first. Read before starting a change. A pull request that reverses an ent
 
 - **2026-11-27: non-blocking `dlopen()` retry and `L3` lock callsites for unmapped uprobes** (#970). When a Frida uprobe target DSO is not mapped at startup (`-ENOENT`), `bpf_attach_ctx` sets an atomic `has_pending_uprobes` flag and retries pending uprobe links on outermost successful non-`RTLD_NOLOAD` host `dlopen()` calls in the initialized PID, clearing `has_pending_uprobes` once no unmapped uprobe links remain so steady-state `dlopen()` returns before taking any lock or opening any lock file. While `has_pending_uprobes` is set, the `dlopen()` path uses three non-blocking `L3` lock callsites: (1) `detach_mutex` (`std::try_to_lock`) to avoid racing session teardown; (2) shared `shm_lifecycle_lock` (`LOCK_SH | LOCK_NB`) so `dlopen()` never scans SHM across concurrent `syscall-server` segment recreation or final unlink; and (3) `ctx_mutex` (`std::try_to_lock`) to serialize `bpf_attach_ctx` state without blocking the host loader.
   > 测试过了 pytorch 的 cache allocatpr 能 work? 去测一下, 可以的话就这样 pr
-  >
-  > 最好也要 alphasedd 测试一下
-  >
-  > alpohaseed merlin
   >
   > 帮忙修掉
 

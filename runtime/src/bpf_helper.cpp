@@ -19,10 +19,13 @@
 #include <mach/mach_vm.h>
 #include <pthread.h>
 #elif __linux__
+#include <dlfcn.h>
 #include <pthread.h>
+#include <sched.h>
 #include <fcntl.h>
 #include <sys/syscall.h>
 #include <sys/uio.h>
+#include <sys/stat.h>
 #endif
 #ifdef BPFTIME_BUILD_WITH_LIBBPF
 #include "bpf/bpf.h"
@@ -457,6 +460,10 @@ static thread_local uint64_t bpftime_cached_host_identity = 0;
 static pid_t bpftime_cached_tgid = getpid();
 #if __linux__
 static thread_local int bpftime_cached_tid = -1;
+// State 0 = unresolved, 1 = publishing, 2 = ready. Keep state separate
+// so every uint64_t id, including a failed lookup's zero, can be cached.
+static std::atomic<uint64_t> bpftime_cached_cgroup_id{ 0 };
+static std::atomic<uint8_t> bpftime_cgroup_cache_state{ 0 };
 #elif __APPLE__
 static thread_local uint64_t bpftime_cached_tid = UINT64_MAX;
 #endif
@@ -468,6 +475,9 @@ static void bpftime_refresh_cached_identity_in_child()
 	// tid is meaningless in the child; the next helper call refills it.
 #if __linux__
 	bpftime_cached_tid = -1;
+	// A cgroup migration across fork must be observed, so the child
+	// re-reads instead of inheriting the parent's snapshot.
+	bpftime_cgroup_cache_state.store(0, std::memory_order_relaxed);
 #elif __APPLE__
 	bpftime_cached_tid = UINT64_MAX;
 #endif
@@ -475,6 +485,82 @@ static void bpftime_refresh_cached_identity_in_child()
 
 static const int bpftime_identity_atfork_status = pthread_atfork(
 	nullptr, nullptr, bpftime_refresh_cached_identity_in_child);
+
+#if __linux__
+// cgroup v2 only: reads the unified-hierarchy `0::` line of
+// /proc/self/cgroup. A host whose first matching line is not `0::` (mixed
+// v1, or a container runtime remapping) has no v2 id to report and fails
+// open with 0.
+static uint64_t read_current_cgroup_id()
+{
+	char groups[PATH_MAX + 4];
+	int fd = open("/proc/self/cgroup", O_RDONLY | O_CLOEXEC);
+	if (fd < 0)
+		return 0;
+	// Leave one byte for the terminator. A file that fills the rest is
+	// treated as truncated and fails open with 0.
+	size_t used = 0;
+	while (used < sizeof(groups) - 1) {
+		ssize_t count =
+			read(fd, groups + used, sizeof(groups) - 1 - used);
+		if (count < 0) {
+			if (errno == EINTR)
+				continue;
+			break;
+		}
+		if (count == 0)
+			break;
+		used += count;
+	}
+	close(fd);
+	if (used == 0 || used == sizeof(groups) - 1)
+		return 0;
+	groups[used] = '\0';
+	for (char *line = groups, *next; line && *line; line = next) {
+		next = strchr(line, '\n');
+		if (next)
+			*next++ = '\0';
+		if (strncmp(line, "0::/", 4) != 0)
+			continue;
+		constexpr char root[] = "/sys/fs/cgroup";
+		const size_t length = strlen(line + 3);
+		if (sizeof(root) + length > sizeof(groups))
+			return 0;
+		memmove(groups + sizeof(root) - 1, line + 3, length + 1);
+		memcpy(groups, root, sizeof(root) - 1);
+		struct stat st {};
+		if (stat(groups, &st) == 0 && S_ISDIR(st.st_mode))
+			return st.st_ino;
+		break;
+	}
+	return 0;
+}
+
+static uint64_t bpftime_get_current_cgroup_id(uint64_t, uint64_t, uint64_t,
+					    uint64_t, uint64_t)
+{
+	if (bpftime_identity_atfork_status != 0)
+		return 0;
+	if (bpftime_cgroup_cache_state.load(std::memory_order_acquire) != 2) {
+		const int saved_errno = errno;
+		uint64_t id = read_current_cgroup_id();
+		uint8_t expected = 0;
+		if (bpftime_cgroup_cache_state.compare_exchange_strong(
+			    expected, 1, std::memory_order_acq_rel,
+			    std::memory_order_acquire)) {
+			bpftime_cached_cgroup_id.store(id, std::memory_order_relaxed);
+			bpftime_cgroup_cache_state.store(2, std::memory_order_release);
+		} else if (expected == 2) {
+			id = bpftime_cached_cgroup_id.load(std::memory_order_relaxed);
+		}
+		// If another caller is still publishing, use our own cold lookup
+		// rather than wait or read an ID that has not been published yet.
+		errno = saved_errno;
+		return id;
+	}
+	return bpftime_cached_cgroup_id.load(std::memory_order_relaxed);
+}
+#endif
 
 uint64_t bpftime_get_current_pid_tgid(uint64_t, uint64_t, uint64_t, uint64_t,
 				      uint64_t)
@@ -754,8 +840,9 @@ current_comm_cache &get_current_comm_cache()
 void initialize_current_comm_cache()
 {
 	auto &cache = get_current_comm_cache();
-	char path[PATH_MAX];
-	auto len = readlink("/proc/self/exe", path, sizeof(path) - 1);
+	// pthread_once owns this storage until the name is published.
+	char *path = cache.basename;
+	auto len = readlink("/proc/self/exe", path, sizeof(cache.basename) - 1);
 	if (len == -1)
 		return;
 	path[len] = '\0';
@@ -764,8 +851,7 @@ void initialize_current_comm_cache()
 		if (path[index] == '/')
 			filename = path + index + 1;
 	}
-	strncpy(cache.basename, filename, sizeof(cache.basename) - 1);
-	cache.basename[sizeof(cache.basename) - 1] = '\0';
+	memmove(cache.basename, filename, len - (filename - path) + 1);
 	cache.valid = true;
 }
 
@@ -782,6 +868,28 @@ const int current_comm_atfork_status =
 	pthread_atfork(nullptr, nullptr, reset_current_comm_cache_in_child);
 } // namespace
 #endif
+
+static __attribute__((noinline)) uint64_t
+read_current_comm_fallback(uint64_t buf, uint64_t size)
+{
+	// This helper can run from an allocation callback (for example an
+	// uprobe on malloc/mmap) while libc already holds an allocator lock.
+	// A lazily initialized std::string takes the heap on its first long
+	// value, which re-enters the allocator and can self-deadlock. The
+	// fallback path resolves the name into a stack buffer without heap.
+	char strbuf[PATH_MAX];
+	auto len = readlink("/proc/self/exe", strbuf, std::size(strbuf) - 1);
+	if (len == -1)
+		return 1;
+	strbuf[len] = 0;
+	const char *filename = strbuf;
+	for (decltype(len) index = 0; index < len; ++index) {
+		if (strbuf[index] == '/')
+			filename = strbuf + index + 1;
+	}
+	bpftime_copy_comm((char *)(uintptr_t)buf, (size_t)size, filename);
+	return 0;
+}
 
 uint64_t bpftime_get_current_comm(uint64_t buf, uint64_t size, uint64_t,
 				  uint64_t, uint64_t)
@@ -803,23 +911,7 @@ uint64_t bpftime_get_current_comm(uint64_t buf, uint64_t size, uint64_t,
 	// handler registration failed: keep the historical per-call retry and
 	// its return code.
 #endif
-	// This helper can run from an allocation callback (for example an
-	// uprobe on malloc/mmap) while libc already holds an allocator lock.
-	// A lazily initialized std::string takes the heap on its first long
-	// value, which re-enters the allocator and can self-deadlock. The
-	// fallback path resolves the name into a stack buffer without heap.
-	char strbuf[PATH_MAX];
-	auto len = readlink("/proc/self/exe", strbuf, std::size(strbuf) - 1);
-	if (len == -1)
-		return 1;
-	strbuf[len] = 0;
-	const char *filename = strbuf;
-	for (decltype(len) index = 0; index < len; ++index) {
-		if (strbuf[index] == '/')
-			filename = strbuf + index + 1;
-	}
-	bpftime_copy_comm((char *)(uintptr_t)buf, (size_t)size, filename);
-	return 0;
+	return read_current_comm_fallback(buf, size);
 }
 // Userspace map backends report failure the libc way: -1 with the host errno
 // set. The kernel's bpf_map_*_elem helpers report a negative errno in the
@@ -1202,10 +1294,25 @@ uint64_t bpftime_tail_call(uint64_t ctx, uint64_t prog_array, uint64_t index)
 		}
 
 		char context[64];
-		bpftime_prepare_tail_call_context(context, ctx);
+		void *next_context = context;
+		size_t next_size = sizeof(context);
+		// Preserve complete register contexts and their writes across
+		// userspace tail calls. The exec metadata bounds interior aliases;
+		// short and program-built contexts keep the existing padded copy.
+		if (const auto &entry = bpftime::current_thread_exec_ctx; entry) {
+			const auto begin = reinterpret_cast<uintptr_t>(entry->ptr);
+			if (ctx >= begin && ctx - begin < entry->size) {
+				const size_t remaining = entry->size - (ctx - begin);
+				if (remaining > sizeof(context)) {
+					next_context = reinterpret_cast<void *>(ctx);
+					next_size = remaining;
+				}
+			}
+		}
+		if (next_context == context)
+			bpftime_prepare_tail_call_context(context, ctx);
 		uint64_t retval = 0;
-		int err = prog->bpftime_prog_exec(context, sizeof(context),
-						  &retval);
+		int err = prog->bpftime_prog_exec(next_context, next_size, &retval);
 		if (err < 0) {
 			SPDLOG_ERROR(
 				"Failed to execute userspace tail call target fd {}",
@@ -1262,6 +1369,42 @@ uint64_t bpftime_get_func_ip(uint64_t, uint64_t, uint64_t, uint64_t, uint64_t)
 		return ctx->function_ip;
 	return bpftime::attach::current_thread_attach_func_ip;
 }
+
+#if defined(__linux__) && defined(__x86_64__)
+using vdso_getcpu_fn = int (*)(unsigned *, unsigned *, void *);
+static std::atomic<vdso_getcpu_fn> bpftime_vdso_getcpu{ nullptr };
+
+static void bpftime_init_vdso_getcpu()
+{
+	// Resolve Linux x86-64 __vdso_getcpu once at helper registration time so
+	// the runtime uses the kernel vDSO without binding to getcpu@GLIBC_2.29.
+	if (void *vdso = dlopen("linux-vdso.so.1",
+				RTLD_LAZY | RTLD_LOCAL | RTLD_NOLOAD)) {
+		void *sym = dlsym(vdso, "__vdso_getcpu");
+		bpftime_vdso_getcpu.store(
+			reinterpret_cast<vdso_getcpu_fn>(sym),
+			std::memory_order_release);
+		dlclose(vdso);
+	}
+}
+
+static uint64_t bpftime_get_numa_node_id(uint64_t, uint64_t, uint64_t,
+					 uint64_t, uint64_t)
+{
+	unsigned node = 0;
+	const int saved_errno = errno;
+	int rc = -1;
+	if (auto fn = bpftime_vdso_getcpu.load(std::memory_order_acquire)) {
+		rc = fn(nullptr, &node, nullptr);
+	} else {
+		rc = static_cast<int>(syscall(SYS_getcpu, nullptr, &node, nullptr));
+	}
+	if (rc != 0)
+		node = 0;
+	errno = saved_errno;
+	return node;
+}
+#endif
 
 uint64_t bpftime_get_smp_processor_id()
 {
@@ -1398,6 +1541,7 @@ int64_t bpftime_get_stackid(uint64_t ctx_raw, uint64_t map_raw, uint64_t flags,
 	}
 	SPDLOG_DEBUG("After skipping, collected {} frames", frame_count);
 	int real_map_fd = (int)map_raw;
+	shm_write_window_guard shm_window;
 	auto &map_handler = std::get<bpf_map_handler>(
 		shm_holder.global_shared_memory.get_handler(real_map_fd));
 
@@ -1776,6 +1920,13 @@ const bpftime_helper_group &bpftime_helper_group::get_ufunc_helper_group()
 const bpftime_helper_group &
 bpftime_helper_group::get_kernel_utils_helper_group()
 {
+#if defined(__linux__) && defined(__x86_64__)
+	static const bool vdso_getcpu_ready = [] {
+		bpftime_init_vdso_getcpu();
+		return true;
+	}();
+	(void)vdso_getcpu_ready;
+#endif
 	static const bpftime_helper_group kernel_helper_group = {
 		{ { BPF_FUNC_probe_read,
 		    bpftime_helper_info{
@@ -1783,6 +1934,12 @@ bpftime_helper_group::get_kernel_utils_helper_group()
 			    .name = "bpf_probe_read",
 			    .fn = (void *)bpftime_probe_read,
 		    } },
+#if defined(__linux__) && defined(__x86_64__)
+		  { BPF_FUNC_get_numa_node_id,
+		    bpftime_helper_info{ BPF_FUNC_get_numa_node_id,
+				       "bpf_get_numa_node_id",
+				       (void *)bpftime_get_numa_node_id } },
+#endif
 		  { BPF_FUNC_get_smp_processor_id,
 		    bpftime_helper_info{
 			    .index = BPF_FUNC_get_smp_processor_id,
@@ -1855,6 +2012,13 @@ bpftime_helper_group::get_kernel_utils_helper_group()
 			    .name = "bpf_get_current_pid_tgid",
 			    .fn = (void *)bpftime_get_current_pid_tgid,
 		    } },
+#if __linux__
+		  { BPF_FUNC_get_current_cgroup_id,
+		    bpftime_helper_info{
+			    .index = BPF_FUNC_get_current_cgroup_id,
+			    .name = "bpf_get_current_cgroup_id",
+			    .fn = (void *)bpftime_get_current_cgroup_id } },
+#endif
 		  { BPF_FUNC_get_current_uid_gid,
 		    bpftime_helper_info{
 			    .index = BPF_FUNC_get_current_uid_gid,
