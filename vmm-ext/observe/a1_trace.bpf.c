@@ -1,23 +1,26 @@
 // SPDX-License-Identifier: GPL-2.0
 /*
- * A1 trace - step 6.2: pop (uretprobe) + push (uprobe).
- * Link pop and push of the same request through the inflight map and
- * measure the total pop->push time.
+ * A1 trace - step 6.3: pop, submit, done, push.
+ * Split pop->push into pop->submit, submit->done, done->push.
  */
 #include <vmlinux.h>
 #include <bpf/bpf_helpers.h>
 #include <bpf/bpf_tracing.h>
 
 /* stats[] indices (must match a1_trace.c) */
-#define S_PUSH     0   /* virtqueue_push calls */
-#define S_POP      1   /* virtqueue_pop returned non-NULL */
-#define S_MATCHED  2   /* push found its pop in inflight */
-#define S_SUM_NS   3   /* sum of pop->push (ns) */
-#define S_BAD      4   /* pop ts == 0 or negative delta */
-#define S_MAX_NS   5   /* max pop->push (ns) */
-#define S_NR       6
+#define S_PUSH       0   /* virtqueue_push calls */
+#define S_POP        1   /* virtqueue_pop returned non-NULL */
+#define S_MATCHED    2   /* push with pop/submit/done all present, in order */
+#define S_PARTIAL    3   /* push found pop but submit or done missing */
+#define S_BAD        4   /* timestamps out of order (negative delta) */
+#define S_SUM_TOTAL  5   /* sum pop->push (ns), matched only */
+#define S_SUM_P2S    6   /* sum pop->submit */
+#define S_SUM_S2D    7   /* sum submit->done */
+#define S_SUM_D2P    8   /* sum done->push */
+#define S_MAX_TOTAL  9   /* max pop->push */
+#define S_NR        10
 
-/* per-request timestamps; kick/submit/done are filled in later steps */
+/* per-request timestamps; kick is filled in a later step */
 struct req_ts {
     u64 kick, pop, submit, done;
 };
@@ -66,6 +69,46 @@ int BPF_KRETPROBE(on_pop_ret, void *req)
     return 0;
 }
 
+/*
+ * BlockAIOCB *blk_aio_preadv/pwritev(BlockBackend *blk, int64_t offset,
+ *     QEMUIOVector *qiov, BdrvRequestFlags flags,
+ *     BlockCompletionFunc *cb, void *opaque)
+ * opaque is the 6th argument = r9 on x86-64.
+ * The AHCI system disk also calls these; its opaque is not in inflight,
+ * so the lookup simply fails and we skip it.
+ */
+static __always_inline int mark_submit(struct pt_regs *ctx)
+{
+    u64 key = (u64)ctx->r9;
+    struct req_ts *ts = bpf_map_lookup_elem(&inflight, &key);
+    if (ts)
+        ts->submit = bpf_ktime_get_ns();
+    return 0;
+}
+
+SEC("uprobe")
+int on_submit_r(struct pt_regs *ctx)
+{
+    return mark_submit(ctx);
+}
+
+SEC("uprobe")
+int on_submit_w(struct pt_regs *ctx)
+{
+    return mark_submit(ctx);
+}
+
+/* static void virtio_blk_rw_complete(void *opaque, int ret) */
+SEC("uprobe")
+int BPF_KPROBE(on_done, void *opaque, int ret)
+{
+    u64 key = (u64)opaque;
+    struct req_ts *ts = bpf_map_lookup_elem(&inflight, &key);
+    if (ts)
+        ts->done = bpf_ktime_get_ns();
+    return 0;
+}
+
 /* void virtqueue_push(VirtQueue *vq, const VirtQueueElement *elem, unsigned int len) */
 SEC("uprobe")
 int BPF_KPROBE(on_push, void *vq, void *elem, unsigned int len)
@@ -78,13 +121,19 @@ int BPF_KPROBE(on_push, void *vq, void *elem, unsigned int len)
     ts = bpf_map_lookup_elem(&inflight, &key);
     if (!ts)
         return 0;
-    if (ts->pop == 0 || now < ts->pop) {
+
+    u64 pop = ts->pop, sub = ts->submit, done = ts->done;
+    if (pop == 0 || sub == 0 || done == 0) {
+        stat_add(S_PARTIAL, 1);         /* e.g. GET_ID: no block I/O */
+    } else if (sub < pop || done < sub || now < done) {
         stat_add(S_BAD, 1);
     } else {
-        u64 d = now - ts->pop;
         stat_add(S_MATCHED, 1);
-        stat_add(S_SUM_NS, d);
-        stat_max(S_MAX_NS, d);
+        stat_add(S_SUM_TOTAL, now - pop);
+        stat_add(S_SUM_P2S, sub - pop);
+        stat_add(S_SUM_S2D, done - sub);
+        stat_add(S_SUM_D2P, now - done);
+        stat_max(S_MAX_TOTAL, now - pop);
     }
     bpf_map_delete_elem(&inflight, &key);
     return 0;

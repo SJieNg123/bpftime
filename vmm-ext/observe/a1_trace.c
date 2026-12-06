@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0
 /*
- * A1 trace loader - step 6.2: pop + push, total pop->push time.
+ * A1 trace loader - step 6.3: pop, submit, done, push (3 stages).
  *
  *   kernel uprobe : sudo ./a1_trace --qemu <qemu-system-x86_64>
  *   bpftime       : sudo bpftime -i ~/.bpftime load ./a1_trace --qemu <...>
@@ -19,7 +19,10 @@
 #include "a1_trace.skel.h"
 
 /* must match a1_trace.bpf.c */
-enum { S_PUSH, S_POP, S_MATCHED, S_SUM_NS, S_BAD, S_MAX_NS, S_NR };
+enum {
+    S_PUSH, S_POP, S_MATCHED, S_PARTIAL, S_BAD,
+    S_SUM_TOTAL, S_SUM_P2S, S_SUM_S2D, S_SUM_D2P, S_MAX_TOTAL, S_NR
+};
 
 static volatile sig_atomic_t exiting;
 
@@ -117,6 +120,9 @@ int main(int argc, char **argv)
         bool ret;
     } probes[] = {
         { skel->progs.on_pop_ret, "virtqueue_pop", true },
+        { skel->progs.on_submit_r, "blk_aio_preadv", false },
+        { skel->progs.on_submit_w, "blk_aio_pwritev", false },
+        { skel->progs.on_done, "virtio_blk_rw_complete", false },
         { skel->progs.on_push, "virtqueue_push", false },
     };
     for (size_t i = 0; i < sizeof(probes) / sizeof(probes[0]); i++) {
@@ -131,7 +137,7 @@ int main(int argc, char **argv)
             goto out;
         }
         links[nlinks++] = l;
-        printf("attached: %-16s %s\n", probes[i].func,
+        printf("attached: %-24s %s\n", probes[i].func,
                probes[i].ret ? "(uretprobe)" : "(uprobe)");
     }
     printf("qemu: %s\n", qemu_abs);
@@ -143,10 +149,13 @@ int main(int argc, char **argv)
         sleep(1);
         read_stats(skel, s);
         unsigned long long dm = s[S_MATCHED] - p[S_MATCHED];
-        unsigned long long avg = dm ? (s[S_SUM_NS] - p[S_SUM_NS]) / dm : 0;
-        printf("t=%4ds  push=%llu  pop=%llu  matched=%llu  bad=%llu  "
-               "avg_pop2push=%lluns (+%llu/s)\n",
-               sec, s[S_PUSH], s[S_POP], s[S_MATCHED], s[S_BAD], avg, dm);
+#define AVG(i) (dm ? (s[i] - p[i]) / dm : 0)
+        printf("t=%4ds push=%llu matched=%llu partial=%llu bad=%llu | "
+               "avg ns: total=%llu p2s=%llu s2d=%llu d2p=%llu (+%llu/s)\n",
+               sec, s[S_PUSH], s[S_MATCHED], s[S_PARTIAL], s[S_BAD],
+               AVG(S_SUM_TOTAL), AVG(S_SUM_P2S), AVG(S_SUM_S2D),
+               AVG(S_SUM_D2P), dm);
+#undef AVG
         fflush(stdout);
         memcpy(p, s, sizeof(s));
         if (duration > 0 && sec >= duration)
@@ -154,10 +163,17 @@ int main(int argc, char **argv)
     }
 
     read_stats(skel, s);
-    printf("FINAL push=%llu pop=%llu matched=%llu bad=%llu inflight_left=%llu\n",
-           s[S_PUSH], s[S_POP], s[S_MATCHED], s[S_BAD], count_inflight(skel));
-    printf("FINAL pop2push avg=%lluns max=%lluns\n",
-           s[S_MATCHED] ? s[S_SUM_NS] / s[S_MATCHED] : 0, s[S_MAX_NS]);
+    unsigned long long m = s[S_MATCHED] ? s[S_MATCHED] : 1;
+    unsigned long long sum3 = s[S_SUM_P2S] + s[S_SUM_S2D] + s[S_SUM_D2P];
+    printf("FINAL push=%llu pop=%llu matched=%llu partial=%llu bad=%llu "
+           "inflight_left=%llu\n",
+           s[S_PUSH], s[S_POP], s[S_MATCHED], s[S_PARTIAL], s[S_BAD],
+           count_inflight(skel));
+    printf("FINAL avg ns: total=%llu p2s=%llu s2d=%llu d2p=%llu max_total=%llu\n",
+           s[S_SUM_TOTAL] / m, s[S_SUM_P2S] / m, s[S_SUM_S2D] / m,
+           s[S_SUM_D2P] / m, s[S_MAX_TOTAL]);
+    printf("FINAL check: sum(stages)-total = %lld ns\n",
+           (long long)(sum3 - s[S_SUM_TOTAL]));
 
 out:
     for (int i = 0; i < nlinks; i++)
