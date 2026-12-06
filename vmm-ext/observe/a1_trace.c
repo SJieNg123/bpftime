@@ -1,12 +1,14 @@
 // SPDX-License-Identifier: GPL-2.0
 /*
- * A1 trace loader - step 6.6: --mode rb|hist, log-linear histogram CSV.
+ * A1 trace loader - step 6.7: --mode rb|hist, --sample N, histogram CSV.
  *
- *   kernel uprobe : sudo ./a1_trace --qemu <qemu> [--mode rb|hist] [--out hist.csv]
+ *   kernel uprobe : sudo ./a1_trace --qemu <qemu> [--mode rb|hist] [--sample N]
+ *                   [--out hist.csv]
  *   bpftime       : sudo bpftime -i ~/.bpftime load ./a1_trace --qemu <qemu> ...
  *
  * rb   : eBPF sends every event through a ringbuf, histogram built here.
  * hist : eBPF fills the hist map itself; read once at the end.
+ * --sample N : trace only 1 of every N requests (and 1 of N notifies).
  * CSV columns (same for both modes): stage,bucket,lo_ns,count
  * (only non-empty buckets)
  */
@@ -58,8 +60,9 @@ static void usage(const char *prog)
 {
     fprintf(stderr,
             "usage: %s --qemu <path to qemu-system-x86_64> [--mode rb|hist]\n"
-            "          [--duration SEC] [--out FILE.csv]\n"
+            "          [--sample N] [--duration SEC] [--out FILE.csv]\n"
             "  --mode     rb (default) or hist\n"
+            "  --sample   1 (default) = every request; N = 1 of every N\n"
             "  --duration 0 (default) = run until Ctrl+C\n",
             prog);
 }
@@ -174,18 +177,19 @@ int main(int argc, char **argv)
         { "duration", required_argument, NULL, 'd' },
         { "out", required_argument, NULL, 'o' },
         { "mode", required_argument, NULL, 'm' },
+        { "sample", required_argument, NULL, 's' },
         { "help", no_argument, NULL, 'h' },
         { 0 }
     };
     const char *qemu = NULL, *out = NULL;
     char qemu_abs[PATH_MAX];
-    int duration = 0, c, err = 0, mode = 0;
+    int duration = 0, c, err = 0, mode = 0, sample_n = 1;
     struct a1_trace_bpf *skel = NULL;
     struct ring_buffer *rb = NULL;
     struct bpf_link *links[8] = { 0 };
     int nlinks = 0;
 
-    while ((c = getopt_long(argc, argv, "q:d:o:m:h", opts, NULL)) != -1) {
+    while ((c = getopt_long(argc, argv, "q:d:o:m:s:h", opts, NULL)) != -1) {
         switch (c) {
         case 'q': qemu = optarg; break;
         case 'd': duration = atoi(optarg); break;
@@ -197,6 +201,13 @@ int main(int argc, char **argv)
                 mode = 1;
             else {
                 fprintf(stderr, "--mode must be rb or hist\n");
+                return 1;
+            }
+            break;
+        case 's':
+            sample_n = atoi(optarg);
+            if (sample_n < 1) {
+                fprintf(stderr, "--sample must be >= 1\n");
                 return 1;
             }
             break;
@@ -224,6 +235,7 @@ int main(int argc, char **argv)
         return 1;
     }
     skel->rodata->mode = mode;          /* must be set before load */
+    skel->rodata->sample_n = sample_n;
     err = a1_trace_bpf__load(skel);
     if (err) {
         fprintf(stderr, "failed to load BPF skeleton: %d\n", err);
@@ -270,8 +282,8 @@ int main(int argc, char **argv)
                probes[i].ret ? "(uretprobe)" : "(uprobe)");
     }
     printf("qemu: %s\n", qemu_abs);
-    printf("mode: %s   out: %s\n", mode ? "hist" : "ringbuf",
-           out ? out : "(none)");
+    printf("mode: %s   sample: 1/%d   out: %s\n", mode ? "hist" : "ringbuf",
+           sample_n, out ? out : "(none)");
     printf("waiting for I/O ... (Ctrl+C to stop)\n");
     fflush(stdout);
 
@@ -346,6 +358,8 @@ int main(int argc, char **argv)
         printf("FINAL hist: req_samples=%llu (matched=%llu) notify_samples=%llu "
                "(p2n_samples=%llu)\n", hk, s[S_MATCHED], hn, s[S_P2N_N]);
     }
+    printf("FINAL sample 1/%d: matched/pop = %.4f (expect ~%.4f)\n",
+           sample_n, s[S_MATCHED] / pops, 1.0 / sample_n);
     printf("FINAL check: sum(k2p..d2p)-total = %lld ns\n",
            (long long)(sum4 - s[S_SUM_TOTAL]));
     printf("FINAL %-4s %10s %12s %12s %12s\n", "stg", "count", "mean_ns",

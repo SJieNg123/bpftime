@@ -1,12 +1,15 @@
 // SPDX-License-Identifier: GPL-2.0
 /*
- * A1 trace - step 6.6: ringbuf mode + histogram mode.
+ * A1 trace - step 6.7: ringbuf / histogram mode + sampling.
  *   kick->pop, pop->submit, submit->done, done->push  (per request)
  *   push->notify  (per interrupt: notify - most recent push)
  * mode 0 (ringbuf): every matched request / notify is sent to userspace,
  *                   which computes the deltas and builds the histogram.
  * mode 1 (hist)   : the deltas are bucketed here, directly in the hist map.
  * Both modes use a1_bucket() from a1_trace.h, so the CSVs are comparable.
+ * sample_n > 1: only every N-th popped request (and every N-th notify) is
+ * traced; the others are skipped right at pop, so later probes find nothing
+ * in inflight and return early.
  */
 #include <vmlinux.h>
 #include <bpf/bpf_helpers.h>
@@ -35,11 +38,14 @@
 
 /* set by the loader before load (lives in .rodata) */
 const volatile __u32 mode = 0;          /* 0 = ringbuf, 1 = hist */
+const volatile __u32 sample_n = 1;      /* trace 1 of every N requests */
 
 /* g[] indices: global state shared by the probes */
 #define G_LAST_KICK   0   /* time of the most recent kick */
 #define G_LAST_PUSH   1   /* most recent push not yet notified, 0 = none */
-#define G_NR          2
+#define G_POP_CNT     2   /* non-NULL pops seen (for sampling) */
+#define G_NOTIFY_CNT  3   /* notifies with a pending push seen (for sampling) */
+#define G_NR          4
 
 struct req_ts {
     u64 kick, pop, submit, done;
@@ -83,6 +89,17 @@ struct {
 static __always_inline u64 *slot(void *map, u32 idx)
 {
     return bpf_map_lookup_elem(map, &idx);
+}
+
+/* 1 = trace this one; bumps the counter in g[idx] */
+static __always_inline int sampled(u32 idx)
+{
+    u64 *c = slot(&g, idx);
+    if (!c)
+        return 1;
+    u64 n = *c;
+    *c = n + 1;
+    return sample_n <= 1 || (n % sample_n) == 0;
 }
 
 static __always_inline void stat_add(u32 idx, u64 d)
@@ -141,6 +158,9 @@ int BPF_KRETPROBE(on_pop_ret, void *req)
 {
     if (!req)
         return 0;               /* queue empty */
+    stat_add(S_POP, 1);
+    if (!sampled(G_POP_CNT))
+        return 0;               /* not sampled: never enters inflight */
     struct req_ts ts = {};
     u64 key = (u64)req;
     u64 *lk = slot(&g, G_LAST_KICK);
@@ -149,7 +169,6 @@ int BPF_KRETPROBE(on_pop_ret, void *req)
     if (lk)
         ts.kick = *lk;          /* the kick whose handler is popping now */
     bpf_map_update_elem(&inflight, &key, &ts, BPF_ANY);
-    stat_add(S_POP, 1);
     return 0;
 }
 
@@ -254,6 +273,10 @@ int BPF_KPROBE(on_notify, void *opaque)
     stat_add(S_NOTIFY, 1);
     if (!lp || *lp == 0 || now < *lp)
         return 0;
+    if (!sampled(G_NOTIFY_CNT)) {
+        *lp = 0;
+        return 0;
+    }
     stat_add(S_P2N_N, 1);
     stat_add(S_SUM_P2N, now - *lp);
     stat_max(S_MAX_P2N, now - *lp);
