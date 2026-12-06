@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: GPL-2.0
 /*
- * A1 trace loader - step 6.4: six hooks, five stages.
+ * A1 trace loader - step 6.5: ringbuf mode + log-linear histogram CSV.
  *
- *   kernel uprobe : sudo ./a1_trace --qemu <qemu-system-x86_64>
- *   bpftime       : sudo bpftime -i ~/.bpftime load ./a1_trace --qemu <...>
+ *   kernel uprobe : sudo ./a1_trace --qemu <qemu> [--out hist.csv]
+ *   bpftime       : sudo bpftime -i ~/.bpftime load ./a1_trace --qemu <qemu> ...
+ *
+ * CSV columns: stage,bucket,lo_ns,count  (only non-empty buckets)
  */
 #include <errno.h>
 #include <getopt.h>
@@ -13,19 +15,27 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 #include <unistd.h>
 #include <bpf/libbpf.h>
 #include <bpf/bpf.h>
+#include "a1_trace.h"
 #include "a1_trace.skel.h"
 
 /* must match a1_trace.bpf.c */
 enum {
     S_PUSH, S_POP, S_KICK, S_NOTIFY, S_MATCHED, S_PARTIAL, S_BAD,
     S_SUM_K2P, S_SUM_P2S, S_SUM_S2D, S_SUM_D2P, S_SUM_TOTAL, S_MAX_TOTAL,
-    S_P2N_N, S_SUM_P2N, S_MAX_P2N, S_NR
+    S_P2N_N, S_SUM_P2N, S_MAX_P2N, S_RB_DROP, S_NR
 };
 
+static const char *stage_name[A1_NSTAGE] = { "k2p", "p2s", "s2d", "d2p", "p2n" };
+
 static volatile sig_atomic_t exiting;
+
+/* filled by the ringbuf callback */
+static unsigned long long hist[A1_NSTAGE][A1_NBUCKET];
+static unsigned long long ev_req, ev_notify, ev_bad;
 
 static void on_signal(int sig)
 {
@@ -44,9 +54,37 @@ static int libbpf_print_fn(enum libbpf_print_level level, const char *fmt,
 static void usage(const char *prog)
 {
     fprintf(stderr,
-            "usage: %s --qemu <path to qemu-system-x86_64> [--duration SEC]\n"
+            "usage: %s --qemu <path to qemu-system-x86_64> [--duration SEC] "
+            "[--out FILE.csv]\n"
             "  --duration 0 (default) = run until Ctrl+C\n",
             prog);
+}
+
+static int handle_event(void *ctx, void *data, size_t len)
+{
+    const struct a1_event *e = data;
+    (void)ctx;
+
+    if (len < sizeof(*e))
+        return 0;
+    if (e->type == EV_REQ) {
+        const unsigned long long *t = e->t;   /* kick pop submit done push */
+        if (t[1] < t[0] || t[2] < t[1] || t[3] < t[2] || t[4] < t[3]) {
+            ev_bad++;
+            return 0;
+        }
+        for (int st = ST_K2P; st <= ST_D2P; st++)
+            hist[st][a1_bucket(t[st + 1] - t[st])]++;
+        ev_req++;
+    } else if (e->type == EV_NOTIFY) {
+        if (e->t[1] < e->t[0]) {
+            ev_bad++;
+            return 0;
+        }
+        hist[ST_P2N][a1_bucket(e->t[1] - e->t[0])]++;
+        ev_notify++;
+    }
+    return 0;
 }
 
 static void read_stats(struct a1_trace_bpf *skel, unsigned long long *s)
@@ -72,25 +110,68 @@ static unsigned long long count_inflight(struct a1_trace_bpf *skel)
     return n;
 }
 
+/* lower bound of the bucket that holds the q-quantile */
+static unsigned long long hist_quantile(int st, double q)
+{
+    unsigned long long total = 0, acc = 0;
+    for (int b = 0; b < A1_NBUCKET; b++)
+        total += hist[st][b];
+    if (!total)
+        return 0;
+    for (int b = 0; b < A1_NBUCKET; b++) {
+        acc += hist[st][b];
+        if (acc >= q * total)
+            return a1_bucket_lo(b);
+    }
+    return a1_bucket_lo(A1_NBUCKET - 1);
+}
+
+static int write_csv(const char *path)
+{
+    FILE *f = fopen(path, "w");
+    if (!f) {
+        fprintf(stderr, "cannot write %s: %s\n", path, strerror(errno));
+        return -1;
+    }
+    fprintf(f, "stage,bucket,lo_ns,count\n");
+    for (int st = 0; st < A1_NSTAGE; st++)
+        for (int b = 0; b < A1_NBUCKET; b++)
+            if (hist[st][b])
+                fprintf(f, "%s,%d,%llu,%llu\n", stage_name[st], b,
+                        a1_bucket_lo(b), hist[st][b]);
+    fclose(f);
+    return 0;
+}
+
+static double now_sec(void)
+{
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return ts.tv_sec + ts.tv_nsec / 1e9;
+}
+
 int main(int argc, char **argv)
 {
     static const struct option opts[] = {
         { "qemu", required_argument, NULL, 'q' },
         { "duration", required_argument, NULL, 'd' },
+        { "out", required_argument, NULL, 'o' },
         { "help", no_argument, NULL, 'h' },
         { 0 }
     };
-    const char *qemu = NULL;
+    const char *qemu = NULL, *out = NULL;
     char qemu_abs[PATH_MAX];
     int duration = 0, c, err = 0;
     struct a1_trace_bpf *skel = NULL;
+    struct ring_buffer *rb = NULL;
     struct bpf_link *links[8] = { 0 };
     int nlinks = 0;
 
-    while ((c = getopt_long(argc, argv, "q:d:h", opts, NULL)) != -1) {
+    while ((c = getopt_long(argc, argv, "q:d:o:h", opts, NULL)) != -1) {
         switch (c) {
         case 'q': qemu = optarg; break;
         case 'd': duration = atoi(optarg); break;
+        case 'o': out = optarg; break;
         case 'h': usage(argv[0]); return 0;
         default: usage(argv[0]); return 1;
         }
@@ -113,6 +194,14 @@ int main(int argc, char **argv)
     if (!skel) {
         fprintf(stderr, "failed to open/load BPF skeleton\n");
         return 1;
+    }
+
+    rb = ring_buffer__new(bpf_map__fd(skel->maps.events), handle_event,
+                          NULL, NULL);
+    if (!rb) {
+        err = -errno;
+        fprintf(stderr, "failed to create ring buffer: %s\n", strerror(errno));
+        goto out;
     }
 
     struct {
@@ -144,19 +233,30 @@ int main(int argc, char **argv)
                probes[i].ret ? "(uretprobe)" : "(uprobe)");
     }
     printf("qemu: %s\n", qemu_abs);
+    printf("mode: ringbuf   out: %s\n", out ? out : "(none)");
     printf("waiting for I/O ... (Ctrl+C to stop)\n");
     fflush(stdout);
 
     unsigned long long s[S_NR], p[S_NR] = { 0 };
-    for (int sec = 1; !exiting; sec++) {
-        sleep(1);
+    double t0 = now_sec();
+    int sec = 0;
+    while (!exiting) {
+        int r = ring_buffer__poll(rb, 100 /* ms */);
+        if (r < 0 && r != -EINTR) {
+            fprintf(stderr, "ring_buffer__poll failed: %d\n", r);
+            err = r;
+            break;
+        }
+        if (now_sec() - t0 < sec + 1)
+            continue;
+        sec++;
         read_stats(skel, s);
         unsigned long long dm = s[S_MATCHED] - p[S_MATCHED];
         unsigned long long dn = s[S_P2N_N] - p[S_P2N_N];
 #define D(i) (s[i] - p[i])
-        printf("t=%4ds push=%llu matched=%llu partial=%llu bad=%llu | avg ns: "
+        printf("t=%4ds push=%llu matched=%llu ev=%llu drop=%llu | avg ns: "
                "k2p=%llu p2s=%llu s2d=%llu d2p=%llu p2n=%llu (+%llu/s)\n",
-               sec, s[S_PUSH], s[S_MATCHED], s[S_PARTIAL], s[S_BAD],
+               sec, s[S_PUSH], s[S_MATCHED], ev_req, s[S_RB_DROP],
                dm ? D(S_SUM_K2P) / dm : 0, dm ? D(S_SUM_P2S) / dm : 0,
                dm ? D(S_SUM_S2D) / dm : 0, dm ? D(S_SUM_D2P) / dm : 0,
                dn ? D(S_SUM_P2N) / dn : 0, dm);
@@ -166,13 +266,19 @@ int main(int argc, char **argv)
         if (duration > 0 && sec >= duration)
             break;
     }
+    ring_buffer__consume(rb);   /* drain what is left */
 
     read_stats(skel, s);
     unsigned long long m = s[S_MATCHED] ? s[S_MATCHED] : 1;
     unsigned long long n = s[S_P2N_N] ? s[S_P2N_N] : 1;
     unsigned long long sum4 = s[S_SUM_K2P] + s[S_SUM_P2S] + s[S_SUM_S2D] +
                               s[S_SUM_D2P];
+    unsigned long long mean[A1_NSTAGE] = {
+        s[S_SUM_K2P] / m, s[S_SUM_P2S] / m, s[S_SUM_S2D] / m,
+        s[S_SUM_D2P] / m, s[S_SUM_P2N] / n,
+    };
     double pops = s[S_POP] ? (double)s[S_POP] : 1.0;
+
     printf("FINAL push=%llu pop=%llu matched=%llu partial=%llu bad=%llu "
            "inflight_left=%llu\n",
            s[S_PUSH], s[S_POP], s[S_MATCHED], s[S_PARTIAL], s[S_BAD],
@@ -181,15 +287,29 @@ int main(int argc, char **argv)
            "p2n_samples=%llu\n",
            s[S_KICK], s[S_KICK] / pops, s[S_NOTIFY], s[S_NOTIFY] / pops,
            s[S_P2N_N]);
-    printf("FINAL avg ns: k2p=%llu p2s=%llu s2d=%llu d2p=%llu p2n=%llu\n",
-           s[S_SUM_K2P] / m, s[S_SUM_P2S] / m, s[S_SUM_S2D] / m,
-           s[S_SUM_D2P] / m, s[S_SUM_P2N] / n);
-    printf("FINAL kick->push avg=%lluns max=%lluns | p2n max=%lluns\n",
-           s[S_SUM_TOTAL] / m, s[S_MAX_TOTAL], s[S_MAX_P2N]);
+    printf("FINAL ringbuf: req_events=%llu (matched=%llu) notify_events=%llu "
+           "(p2n_samples=%llu) drop=%llu bad_events=%llu\n",
+           ev_req, s[S_MATCHED], ev_notify, s[S_P2N_N], s[S_RB_DROP], ev_bad);
     printf("FINAL check: sum(k2p..d2p)-total = %lld ns\n",
            (long long)(sum4 - s[S_SUM_TOTAL]));
+    printf("FINAL %-4s %10s %12s %12s %12s\n", "stg", "count", "mean_ns",
+           "p50_lo_ns", "p99_lo_ns");
+    for (int st = 0; st < A1_NSTAGE; st++) {
+        unsigned long long cnt = 0;
+        for (int b = 0; b < A1_NBUCKET; b++)
+            cnt += hist[st][b];
+        printf("FINAL %-4s %10llu %12llu %12llu %12llu\n", stage_name[st],
+               cnt, mean[st], hist_quantile(st, 0.50), hist_quantile(st, 0.99));
+    }
+    if (out) {
+        if (write_csv(out) == 0)
+            printf("FINAL wrote %s\n", out);
+        else
+            err = -1;
+    }
 
 out:
+    ring_buffer__free(rb);
     for (int i = 0; i < nlinks; i++)
         bpf_link__destroy(links[i]);
     a1_trace_bpf__destroy(skel);

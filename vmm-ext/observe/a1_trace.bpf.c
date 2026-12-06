@@ -1,12 +1,15 @@
 // SPDX-License-Identifier: GPL-2.0
 /*
- * A1 trace - step 6.4: all six hooks, five stages.
+ * A1 trace - step 6.5: ringbuf mode.
  *   kick->pop, pop->submit, submit->done, done->push  (per request)
  *   push->notify  (per interrupt: notify - most recent push)
+ * Every matched request / notify is sent to userspace through a ringbuf;
+ * userspace computes the deltas and builds the histogram.
  */
 #include <vmlinux.h>
 #include <bpf/bpf_helpers.h>
 #include <bpf/bpf_tracing.h>
+#include "a1_trace.h"
 
 /* stats[] indices (must match a1_trace.c) */
 #define S_PUSH        0   /* virtqueue_push calls */
@@ -25,7 +28,8 @@
 #define S_P2N_N      13   /* notifies that had a new push since the last one */
 #define S_SUM_P2N    14   /* sum of (notify - most recent push) */
 #define S_MAX_P2N    15   /* max of (notify - most recent push) */
-#define S_NR         16
+#define S_RB_DROP    16   /* events lost because the ringbuf was full */
+#define S_NR         17
 
 /* g[] indices: global state shared by the probes */
 #define G_LAST_KICK   0   /* time of the most recent kick */
@@ -56,6 +60,11 @@ struct {
     __type(key, u32);
     __type(value, u64);
 } g SEC(".maps");
+
+struct {
+    __uint(type, BPF_MAP_TYPE_RINGBUF);
+    __uint(max_entries, 1 << 22);   /* 4 MiB */
+} events SEC(".maps");
 
 /* all probes run in the single iothread, so plain (non-atomic) updates */
 static __always_inline u64 *slot(void *map, u32 idx)
@@ -177,6 +186,20 @@ int BPF_KPROBE(on_push, void *vq, void *elem, unsigned int len)
         stat_add(S_SUM_D2P, now - done);
         stat_add(S_SUM_TOTAL, now - kick);
         stat_max(S_MAX_TOTAL, now - kick);
+
+        struct a1_event *ev = bpf_ringbuf_reserve(&events, sizeof(*ev), 0);
+        if (ev) {
+            ev->type = EV_REQ;
+            ev->pad = 0;
+            ev->t[0] = kick;
+            ev->t[1] = pop;
+            ev->t[2] = sub;
+            ev->t[3] = done;
+            ev->t[4] = now;
+            bpf_ringbuf_submit(ev, 0);
+        } else {
+            stat_add(S_RB_DROP, 1);
+        }
     }
     bpf_map_delete_elem(&inflight, &key);
     return 0;
@@ -201,6 +224,20 @@ int BPF_KPROBE(on_notify, void *opaque)
     stat_add(S_P2N_N, 1);
     stat_add(S_SUM_P2N, now - *lp);
     stat_max(S_MAX_P2N, now - *lp);
+
+    struct a1_event *ev = bpf_ringbuf_reserve(&events, sizeof(*ev), 0);
+    if (ev) {
+        ev->type = EV_NOTIFY;
+        ev->pad = 0;
+        ev->t[0] = *lp;
+        ev->t[1] = now;
+        ev->t[2] = 0;
+        ev->t[3] = 0;
+        ev->t[4] = 0;
+        bpf_ringbuf_submit(ev, 0);
+    } else {
+        stat_add(S_RB_DROP, 1);
+    }
     *lp = 0;
     return 0;
 }
