@@ -62,7 +62,7 @@ B1 virtio-blk fault injection、改規則的四種方式 R1–R4（實驗 B-1）
 
 ## 3. 對 bpftime 的修改
 
-本分支對 bpftime 只改一處：`attach/frida_uprobe_attach_impl/src/frida_internal_attach_entry.cpp` 加了 7 行（x86-64）。
+本分支對 bpftime 只改一處：`attach/frida_uprobe_attach_impl/src/frida_internal_attach_entry.cpp` 加了 11 行（x86-64）。
 
 - 原本：override handler 在 eBPF 執行之前就讀好參數，所以 eBPF 對 `ctx->si` 等的修改會被丟掉。
 - 修改後：原函式改用 eBPF 執行後的參數呼叫。
