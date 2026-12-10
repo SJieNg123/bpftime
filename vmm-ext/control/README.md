@@ -29,6 +29,8 @@ B1 virtio-blk fault injection、改規則的四種方式 R1–R4（實驗 B-1）
 
 ## 1. 實驗與指令
 
+請別人在實驗室機器上代跑時，給對方看 `RUN-LAB.md`（從建環境到回傳結果的完整步驟）。
+
 | 項目 | 指令 | 預估時間 | 產出 |
 |---|---|---|---|
 | T6 參數改寫 | `bash t6/run_t6.sh override` | 1 分鐘 | `ret=-5` 即 PASS |
