@@ -109,9 +109,9 @@ def cleanup_processes():
         
         pgrep_cmds = [
             # Use exact name matching where possible
-            ["pgrep", "-f", f"\\b{victim_basename}\\b"],
-            ["pgrep", "-f", f"\\b{syscall_basename}\\b"],
-            ["pgrep", "-f", f"\\b{bpftime_basename}\\b"]
+            ["pgrep", "-f", f"^{VICTIM_PATH}$"],
+            ["pgrep", "-f", f"^{SYSCALL_BPF_PATH}$"],
+            ["pgrep", "-f", f"^{BPFTIME_PATH} "]
         ]
         
         for cmd in pgrep_cmds:
