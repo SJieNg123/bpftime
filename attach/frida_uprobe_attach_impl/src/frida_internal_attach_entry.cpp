@@ -294,6 +294,17 @@ extern "C" void *__bpftime_frida_attach_manager__override_handler()
 			SPDLOG_DEBUG("Using override return value: {}", value);
 			return (void *)value;
 		}
+#if defined(__x86_64__)
+		// [course project] Let the eBPF program rewrite the arguments
+		// (ctx->di/si/dx/cx/r8). `regs` is what it received as ctx.
+		// func is called after the try, so an exception thrown by the
+		// host function is not caught here and func never runs twice.
+		arg0 = (gpointer)regs.di;
+		arg1 = (gpointer)regs.si;
+		arg2 = (gpointer)regs.dx;
+		arg3 = (gpointer)regs.cx;
+		arg4 = (gpointer)regs.r8;
+#endif
 	} catch (const std::exception &e) {
 		if (!process_attach_callbacks_suppressed.load(
 			    std::memory_order_acquire))
