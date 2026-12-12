@@ -7,6 +7,9 @@
 | `VERSIONS.md` | QEMU、bpftime、kernel 的版本，正式結果一律使用這些版本 |
 | `common/` | A、B 共用：編 QEMU、做 guest 映像、開關 VM、跑 fio |
 | `observe/` | A 觀測線：A1 追蹤程式和實驗腳本，說明見 `observe/README.md` |
+| `control/` | B 控制與部署線：fault injection、live attach、多 VM 實驗，說明見 `control/RUN-LAB.md` |
+| `baseline/` | 重現論文 Table 3 的 microbenchmark，說明見 `baseline/README.md` |
+| `run_batch.sh` | 用同一個 build 把基線、A、B 跑成一個批次，見下方「正式批次」 |
 
 整個流程大約需要 2 到 3 小時（主要是編譯 bpftime 和第一次做 guest 映像），正式矩陣另外需要約 12 小時。
 
@@ -146,6 +149,19 @@ sudo cpupower frequency-set -g performance
 ```
 
 量測期間不要開瀏覽器、不要編譯其他東西，也不要讓系統自動更新。
+
+## 正式批次（基線、A、B 一起跑）
+
+報告裡要互相比較的數字，必須來自同一個 build、同一批次。`run_batch.sh` 依序跑基線、A 的矩陣、B 的實驗、再跑一次基線，前後兩次基線用來檢查機器有沒有漂移。整批約 21 小時，開跑前先跟管理員約好時段。
+
+```bash
+git checkout batch-1                     # 編譯設定見 VERSIONS.md
+tmux new -s batch
+./vmm-ext/run_batch.sh quick             # 約 30 分鐘，所有 block 的 rc 都是 0 再跑正式的
+./vmm-ext/run_batch.sh full
+```
+
+用自己的帳號執行，腳本會在需要的地方呼叫 sudo，並在整批期間把所有核心設成 performance、關掉 turbo，結束或中斷時自動還原。結果都在 `~/batch/<時間>-<模式>/`：`env.txt`（版本和機器設定）、`blocks.tsv`（每一塊的起訖和 rc）、`logs/`、`baseline_pre/`、`a_raw/`、`a_summary/`、`b/`、`baseline_post/`、`drift.md`。某一塊失敗時，用 `BATCH=<同一個資料夾> SKIP="<已完成的 block>" ./vmm-ext/run_batch.sh full` 補跑。
 
 ## 8. 結果和版本紀錄
 
