@@ -13,10 +13,12 @@
 `make release` 的設定，`build/` 安裝到 `~/.bpftime`。`build-mpk/` 只多加 `-DBPFTIME_ENABLE_MPK=1`，不安裝。
 
 ```bash
-cmake -Bbuild -DCMAKE_BUILD_TYPE:STRING=RelWithDebInfo -DBPFTIME_LLVM_JIT=1 -DBUILD_BPFTIME_DAEMON=1
+cmake -Bbuild -DCMAKE_BUILD_TYPE:STRING=RelWithDebInfo -DBPFTIME_LLVM_JIT=1 -DBUILD_BPFTIME_DAEMON=1 \
+      -DLLVM_DIR=/usr/lib/llvm-18/lib/cmake/llvm
 cmake --build build --config RelWithDebInfo --target install -j8
-cmake -Bbuild-mpk -DCMAKE_BUILD_TYPE:STRING=RelWithDebInfo -DBPFTIME_LLVM_JIT=1 -DBUILD_BPFTIME_DAEMON=1 -DBPFTIME_ENABLE_MPK=1
+cmake -Bbuild-mpk -DCMAKE_BUILD_TYPE:STRING=RelWithDebInfo -DBPFTIME_LLVM_JIT=1 -DBUILD_BPFTIME_DAEMON=1 \
+      -DLLVM_DIR=/usr/lib/llvm-18/lib/cmake/llvm -DBPFTIME_ENABLE_MPK=1
 cmake --build build-mpk --config RelWithDebInfo -j8
 ```
 
-編譯器用系統預設（gcc 13、clang 18 編 eBPF 程式），不開 LTO，probe read/write check 維持預設的開啟。`run_batch.sh` 開跑前會檢查 `build/` 和 `build-mpk/` 的設定一致。
+編譯器用系統預設（gcc 13），LLVM JIT 固定用 LLVM 18（機器上同時裝了其他版本時 cmake 可能挑錯），eBPF 程式用 clang 18 編，不開 LTO，probe read/write check 維持預設的開啟。`run_batch.sh` 開跑前會檢查 `build/` 和 `build-mpk/` 的設定一致。

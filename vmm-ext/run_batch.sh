@@ -70,7 +70,7 @@ need "$OBS/a1_trace" "make -C vmm-ext/observe"
 need "$HOME/src/qemu/build/qemu-system-x86_64" "vmm-ext/common/build_qemu.sh"
 need "$HOME/vmm-images/guest.qcow2" "vmm-ext/common/make_guest_image.sh"
 need "$HOME/vmm-images/control/base.img" "vmm-ext/control/vm/prepare_guest.sh vm1 vm2 vm3 vm4"
-keys='^(CMAKE_BUILD_TYPE|BPFTIME_LLVM_JIT|BPFTIME_UBPF_JIT|BPFTIME_ENABLE_LTO|ENABLE_PROBE_READ_CHECK|ENABLE_PROBE_WRITE_CHECK|CMAKE_C_COMPILER|CMAKE_CXX_COMPILER):'
+keys='^(CMAKE_BUILD_TYPE|BPFTIME_LLVM_JIT|BPFTIME_UBPF_JIT|BPFTIME_ENABLE_LTO|ENABLE_PROBE_READ_CHECK|ENABLE_PROBE_WRITE_CHECK|CMAKE_C_COMPILER|CMAKE_CXX_COMPILER|LLVM_DIR):'
 if [ -e "$REPO/build/CMakeCache.txt" ] && [ -e "$REPO/build-mpk/CMakeCache.txt" ]
 then
   if ! diff <(grep -E "$keys" "$REPO/build/CMakeCache.txt") <(grep -E "$keys" "$REPO/build-mpk/CMakeCache.txt") >/dev/null
