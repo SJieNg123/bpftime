@@ -459,11 +459,17 @@ async def main():
     
     try:
         # Run benchmarks
-        log_message("Running MPK-enabled benchmarks")
-        mpk_results = await run_mpk_test(iterations)
-        
-        log_message("Running standard (non-MPK) benchmarks")
-        standard_results = await run_standard_test(iterations)
+        # BENCH_ORDER=reverse runs the standard build first, so rounds can alternate the order
+        if os.environ.get("BENCH_ORDER") == "reverse":
+            log_message("Running standard (non-MPK) benchmarks first")
+            standard_results = await run_standard_test(iterations)
+            log_message("Running MPK-enabled benchmarks")
+            mpk_results = await run_mpk_test(iterations)
+        else:
+            log_message("Running MPK-enabled benchmarks first")
+            mpk_results = await run_mpk_test(iterations)
+            log_message("Running standard (non-MPK) benchmarks")
+            standard_results = await run_standard_test(iterations)
         
         # Combine results
         results = {

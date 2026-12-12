@@ -535,15 +535,20 @@ async def main():
     log_message(f"Will run each benchmark {num_runs} times")
 
     try:
+        # BENCH_ORDER=reverse runs the userspace tests first, so rounds can alternate the order
+        reverse = os.environ.get("BENCH_ORDER") == "reverse"
+        if reverse:
+            log_message("Starting userspace uprobe tests first")
+            u = await run_userspace_uprobe_test(num_runs)
         if run_kernel:
             log_message("Starting kernel uprobe tests")
             k = await run_kernel_uprobe_test(num_runs)
         else:
             log_message("Skipping kernel uprobe tests (no sudo privileges)")
             k = {"skipped": "No sudo privileges"}
-        
-        log_message("Starting userspace uprobe tests")
-        u = await run_userspace_uprobe_test(num_runs)
+        if not reverse:
+            log_message("Starting userspace uprobe tests")
+            u = await run_userspace_uprobe_test(num_runs)
         
         log_message("Starting embedded VM tests")
         e = await run_embed_vm_test(num_runs)

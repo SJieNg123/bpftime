@@ -638,12 +638,17 @@ def main():
     try:
         run_native()
         cleanup_processes()
-        
-        run_kernel_tracepoint()
-        cleanup_processes()
-        
-        run_userspace_syscall()
-        cleanup_processes()
+        # BENCH_ORDER=reverse runs the userspace variant before the kernel one
+        if os.environ.get("BENCH_ORDER") == "reverse":
+            run_userspace_syscall()
+            cleanup_processes()
+            run_kernel_tracepoint()
+            cleanup_processes()
+        else:
+            run_kernel_tracepoint()
+            cleanup_processes()
+            run_userspace_syscall()
+            cleanup_processes()
         
         # Print and save results
         print_statistics()
