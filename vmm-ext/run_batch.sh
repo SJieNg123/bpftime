@@ -76,9 +76,24 @@ then
   echo "log out and in again (tmux kill-server first), else: sudo usermod -aG kvm $(id -un)"
   fail=1
 fi
-if [ -e "$HOME/vmm-images/guest.qcow2" ] && ! grep -q "cloud-init.*finished" "$HOME/vmm-images/firstboot.log" 2>/dev/null
+# A failed first boot leaves an empty overlay (a few hundred KB) and may leave an old
+# firstboot.log behind, so look at both. A booted image with fio installed is far larger.
+guest_ok=1
+if [ -e "$HOME/vmm-images/guest.qcow2" ]
 then
-  echo "A's guest image never finished its first boot: rm ~/vmm-images/guest.qcow2, rerun make_guest_image.sh"
+  if [ "$(stat -c %s "$HOME/vmm-images/guest.qcow2")" -lt 50000000 ]
+  then
+    guest_ok=0
+  fi
+  if ! grep -q "cloud-init.*finished" "$HOME/vmm-images/firstboot.log" 2>/dev/null
+  then
+    guest_ok=0
+  fi
+fi
+if [ "$guest_ok" = 0 ]
+then
+  echo "A's guest image never finished its first boot: rm ~/vmm-images/guest.qcow2 ~/vmm-images/firstboot.log,"
+  echo "then rerun vmm-ext/common/make_guest_image.sh"
   fail=1
 fi
 keys='^(CMAKE_BUILD_TYPE|BPFTIME_LLVM_JIT|BPFTIME_UBPF_JIT|BPFTIME_ENABLE_LTO|ENABLE_PROBE_READ_CHECK|ENABLE_PROBE_WRITE_CHECK|CMAKE_C_COMPILER|CMAKE_CXX_COMPILER|LLVM_DIR):'
