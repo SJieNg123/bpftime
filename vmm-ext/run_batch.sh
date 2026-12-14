@@ -238,6 +238,10 @@ block() {
   fi
   local t0
   t0=$(date +%s)
+  # bpftime's lock file and shm segment are global. One left by another user (B runs
+  # bpftime as you, the baseline and A as root) cannot be opened even by root under
+  # fs.protected_regular, and the agent then gives up without a word: no probe fires.
+  sudo rm -f /tmp/bpftime-shm-*.lock /dev/shm/bpftime*
   echo "=== [$(date '+%F %T')] start $name"
   ( "$@" ) < /dev/null > "$BATCH/logs/$name.log" 2>&1 &
   CHILD=$!

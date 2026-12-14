@@ -38,6 +38,11 @@ def main():
           f"{os.path.basename(args.after.rstrip('/'))}\n")
     print(f"Rounds: {a['n_rounds']} before, {b['n_rounds']} after. "
           f"Medians of per-round values in ns. Limit: {args.limit:g}%.\n")
+    for run, name in ((a, "before"), (b, "after")):
+        up = run["t3"]["bpftime"].get("uprobe", [])
+        if up and statistics.median(up) < 10:
+            print(f"**WARNING: bpftime uprobe median {statistics.median(up):.2f} ns in the {name} run: "
+                  "the userspace probes did not fire, so its bpftime rows are invalid.**\n")
     print("| Item | Before | After | Change | Status |")
     print("|---|---|---|---|---|")
     drifted = 0

@@ -141,6 +141,11 @@ def main():
         if os.path.exists(p):
             print(f"**{meta}**\n```\n{open(p).read().strip()}\n```\n")
     print(f"Rounds: {len(rounds)}. Cells show median of per-round means [min, max] in ns.\n")
+    up = t3["bpftime"].get("Uprobe", [])
+    if up and statistics.median(up) < 10:
+        print(f"**WARNING: bpftime uprobe median {statistics.median(up):.2f} ns. A uprobe costs far more "
+              "than a plain call, so the userspace probes did not fire and every bpftime number below "
+              "is invalid. See vmm-ext/baseline/README.md.**\n")
 
     print("## Table 3 comparison\n")
     print("| Operation | Paper kernel | Paper bpftime | Paper kernel/bpftime "

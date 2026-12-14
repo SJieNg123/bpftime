@@ -32,3 +32,7 @@ python3 vmm-ext/baseline/plot_baseline.py results/baseline/<時間>
 
 - `benchmark/syscall/benchmark.py`：清理時只砍 benchmark 自己的 process。原本會以 root 對全機符合 `victim`、`syscall`、`bpftime` 的 process 送 `kill -9`。
 - 三個 `benchmark.py`：`BENCH_ORDER=reverse` 時交換比較組的先後順序，沒設定時行為不變。
+
+## 已知問題：bpftime 的 probe 無聲失效
+
+bpftime agent 啟動時以 `O_CREAT` 開啟 `/tmp/bpftime-shm-bpftime_maps_shm.lock`。這個檔案若由別的使用者建立，在 `fs.protected_regular` 下連 root 也開不了，agent 會不印任何 log 就放棄，結果是 probe 完全沒有觸發，bpftime 的 uprobe 只量到 1 ns 左右的裸呼叫時間。`run_rounds.sh` 和 `run_batch.sh` 每次執行前都會刪除這些檔案（跟 A 的 `run_matrix.py` 相同）。`summarize_results.py` 和 `drift.py` 在 bpftime uprobe 中位數低於 10 ns 時會印出警告。

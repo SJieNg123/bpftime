@@ -64,6 +64,12 @@ git -c safe.directory="$REPO" status --short --untracked-files=no > "$OUT/git-st
   uptime
 } > "$OUT/env.txt"
 
+# A lock file or shm segment that another user left behind makes the agent give up
+# silently (fs.protected_regular), so remove them before each benchmark.
+clean_bpftime() {
+  rm -f /tmp/bpftime-shm-*.lock /dev/shm/bpftime*
+}
+
 for r in $(seq 1 "$ROUNDS")
 do
   RD="$OUT/round$r"
@@ -77,10 +83,13 @@ do
   echo "=== round $r / $ROUNDS ($BENCH_ORDER)"
   echo "$BENCH_ORDER" > "$RD/order.txt"
   uptime > "$RD/load-start.txt"
+  clean_bpftime
   taskset -c "$CPUS" python3 benchmark/uprobe/benchmark.py --iter 2
   cp benchmark/uprobe/benchmark-output.json "$RD/uprobe.json"
+  clean_bpftime
   taskset -c "$CPUS" python3 benchmark/syscall/benchmark.py
   mv benchmark/syscall/syscall_benchmark_results_*.json "$RD/"
+  clean_bpftime
   taskset -c "$CPUS" python3 benchmark/mpk/benchmark.py --iter 2
   cp benchmark/mpk/benchmark-output.json "$RD/mpk.json"
   uptime > "$RD/load-end.txt"
