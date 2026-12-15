@@ -37,6 +37,9 @@ meths = sorted({r["method"] for r in ch})
 
 
 def strip(field, rows, ylabel, title, fn, with_ctrl=False, split_dir=False):
+    if not any(r[field] != "" for r in rows):
+        print(f"no {field} values (empty fio latency logs?), {fn} not drawn")
+        return
     fig, ax = plt.subplots(figsize=(7, 4))
     for i, m in enumerate(meths):
         groups = [("on", "o"), ("off", "^")] if split_dir else [(None, "o")]
@@ -86,6 +89,8 @@ for seg in sorted(glob.glob(os.path.join(out, "r*-R*"))):
     off = min(int(p[0]) - int(p[2]) for p in probe if len(p) == 5)
     lat = sorted((int(l.split(",")[0]) * 1_000_000 + off, int(l.split(",")[1]))
                  for l in open(os.path.join(seg, "lat.log")) if "," in l)
+    if not lat:
+        continue
     t0 = lat[0][0]
     ev = [l.rstrip("\n").split("\t") for l in open(os.path.join(seg, "events.tsv"))]
     fig, ax = plt.subplots(figsize=(10, 3.6))

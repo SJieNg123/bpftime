@@ -62,11 +62,11 @@ for seg in sorted(glob.glob(os.path.join(out, "r*-R*"))):
         if len(p) >= 2:
             lat.append((int(p[0]) * 1_000_000 + off, int(p[1])))
     lat.sort()
-    if not lat:
+    if not lat:  # cmd and effect times need only events.tsv and probe.log
         meta = open(os.path.join(seg, "meta.txt")).read().split()
-        print(f"{name}: EMPTY fio latency log (QEMU crashed?) "
-              + " ".join(x for x in meta if x.startswith("qemu_alive")) + ", skipped")
-        continue
+        print(f"{name}: EMPTY fio latency log "
+              + " ".join(x for x in meta if x.startswith("qemu_alive"))
+              + ", I/O metrics left blank")
     T = [t for t, _ in lat]
     L = [l for _, l in lat]
     trans = [(h, ok) for h, _, ok, k in probe if k == "T"]
@@ -92,24 +92,26 @@ for seg in sorted(glob.glob(os.path.join(out, "r*-R*"))):
     p99s = pct(steady, 99)
 
     for i, e in enumerate(ch):
-        nxt = ch[i + 1]["t0"] if i + 1 < len(ch) else T[-1]
+        nxt = ch[i + 1]["t0"] if i + 1 < len(ch) else (T[-1] if T else max(p[0] for p in probe))
         want = 0 if e["dir"] == "on" else 1
         hit = next((h for h, ok in trans if e["t0"] <= h < nxt and ok == want), None)
-        sg, ml = stall(e["t0"], e["t1"] + 1e9)
-        p99w = pct(lats(e["t0"] - 5e9, e["t1"] + 5e9), 99)
+        io = dict(stall_ms="", maxlat_us="", p99_win_us="", p99_steady_us="", spike="")
+        if lat:
+            sg, ml = stall(e["t0"], e["t1"] + 1e9)
+            p99w = pct(lats(e["t0"] - 5e9, e["t1"] + 5e9), 99)
+            io = dict(stall_ms=sg, maxlat_us=round(ml, 1), p99_win_us=round(p99w / 1e3, 1),
+                      p99_steady_us=round(p99s / 1e3, 1), spike=round(p99w / p99s, 3))
         rows.append(dict(round=rnd, method=meth, idx=e["idx"], dir=e["dir"],
-                         cmd_ms=round(ms(e["t1"] - e["t0"]), 3),
-                         stall_ms=sg, maxlat_us=round(ml, 1),
-                         p99_win_us=round(p99w / 1e3, 1),
-                         p99_steady_us=round(p99s / 1e3, 1),
-                         spike=round(p99w / p99s, 3),
+                         cmd_ms=round(ms(e["t1"] - e["t0"]), 3), **io,
                          effect_ms=round(ms(hit - e["t0"]), 3) if hit else "",
                          note=e["note"]))
-        if I_ns and i + 1 < len(ch):
+        if lat and I_ns and i + 1 < len(ch):
             m = e["t0"] + I_ns // 2
             sg, ml = stall(m, m + (e["t1"] - e["t0"]) + 1e9)
             ctrl.append(dict(round=rnd, method=meth, stall_ms=sg, maxlat_us=round(ml, 1)))
 
+    if not lat:
+        continue
     # residual overhead (nothing attached vs attached with rules off)
     t_start = T[0]
     a = lats(t_start + 5e9, setup["t0"])
