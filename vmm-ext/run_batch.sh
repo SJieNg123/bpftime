@@ -197,6 +197,7 @@ restore() {
   then
     echo "$TURBO_SAVED" | sudo tee "$CPUFREQ/intel_pstate/no_turbo" >/dev/null
   fi
+  stray_attach
   sudo "$REPO/vmm-ext/common/stop_vm.sh" >/dev/null 2>&1
   for i in 1 2 3 4
   do
@@ -228,6 +229,20 @@ if [ ! -s "$BATCH/blocks.tsv" ]
 then
   printf 'block\tstart\tend\trc\n' > "$BATCH/blocks.tsv"
 fi
+# Per-block limits in minutes, about twice the time each block took in a full batch.
+declare -A LIMIT_MIN=(
+  [baseline_pre]=40 [baseline_post]=40 [a_matrix]=1200 [a_parse]=10
+  [b1exp]=420 [c1]=180 [c1_noiot]=180 [who_stops]=15 [mainstop]=30 [c2]=60 [drift]=5
+)
+if [ "$MODE" = quick ]
+then
+  LIMIT_MIN[a_matrix]=60
+fi
+# sudo starts bpftime attach in a process group of its own, so stopping a block's group
+# can leave it behind. Only this user's bpftime install is matched.
+stray_attach() {
+  sudo pkill -TERM -f -- "$HOME/.bpftime/bpftime -i $HOME/.bpftime attach" 2>/dev/null
+}
 block() {
   local name=$1
   shift
@@ -242,12 +257,25 @@ block() {
   # bpftime as you, the baseline and A as root) cannot be opened even by root under
   # fs.protected_regular, and the agent then gives up without a word: no probe fires.
   sudo rm -f /tmp/bpftime-shm-*.lock /dev/shm/bpftime*
-  echo "=== [$(date '+%F %T')] start $name"
+  local limit=${LIMIT_MIN[$name]:-60}
+  echo "=== [$(date '+%F %T')] start $name (timeout $limit min)"
   ( "$@" ) < /dev/null > "$BATCH/logs/$name.log" 2>&1 &
   CHILD=$!
+  # Watchdog: a block that hangs (e.g. bpftime attach waiting on a VM that died) is
+  # stopped after its limit so the rest of the batch still runs.
+  (
+    sleep $((limit * 60))
+    echo "=== run_batch: $name passed its $limit min limit, stopping it" >> "$BATCH/logs/$name.log"
+    kill -TERM -- "-$CHILD" 2>/dev/null
+    sleep 30
+    kill -KILL -- "-$CHILD" 2>/dev/null
+  ) > /dev/null 2>&1 &
+  local dog=$!
   wait "$CHILD"
   local rc=$?
+  kill -- "-$dog" 2>/dev/null
   CHILD=
+  stray_attach
   printf '%s\t%s\t%s\t%d\n' "$name" "$(date -d "@$t0" '+%F %T')" "$(date '+%F %T')" "$rc" >> "$BATCH/blocks.tsv"
   echo "=== [$(date '+%F %T')] end $name rc=$rc ($(( ($(date +%s) - t0) / 60 )) min)"
 }
