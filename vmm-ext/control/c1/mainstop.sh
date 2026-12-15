@@ -11,6 +11,7 @@ VM="$HERE/../vm"
 EXP="$HERE/../b1-exp"
 STOP_MS=${STOP_MS:-500}
 N=${N:-10}            # stops per setup, 4 s apart
+SPAN=$((N * (4 + STOP_MS / 1000 + 2) + 3))  # each stop takes 4 s + the stop + sudo/startup; fio must outlast all N
 PORT=5557
 mkdir -p "$BUILD" && gcc -O2 -o $BUILD/ptstop "$HERE/ptstop.c" || exit 1
 G() { bash "$VM/vmssh.sh" -- "$@"; }
@@ -22,9 +23,9 @@ for IOT in 1 0; do
 	G 'cat > /tmp/probe.py' <"$EXP/probe.py"
 	python3 "$EXP/udp_listen.py" $PORT >/tmp/ms-probe.log &
 	LST=$!
-	G "sudo rm -f /tmp/ms_lat*.log; sudo python3 /tmp/probe.py $((N * 4 + 4)) $PORT -1 >/dev/null 2>&1 & \
+	G "sudo rm -f /tmp/ms_lat*.log; sudo python3 /tmp/probe.py $((SPAN + 1)) $PORT -1 >/dev/null 2>&1 & \
 	   sudo fio --name=ms --filename=/dev/vdb --rw=randread --bs=4k --direct=1 --ioengine=libaio \
-	   --iodepth=1 --runtime=$((N * 4 + 3)) --time_based=1 --write_lat_log=/tmp/ms --log_avg_msec=0 \
+	   --iodepth=1 --runtime=$SPAN --time_based=1 --write_lat_log=/tmp/ms --log_avg_msec=0 \
 	   --log_alternate_epoch=1 --log_alternate_epoch_clock_id=1 >/dev/null; wait" &
 	WL=$!
 	: >/tmp/ms-stops.txt
