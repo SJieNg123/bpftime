@@ -8,7 +8,7 @@ through the probe's clock-sync packets):
              (fio log timestamps: 1 ms resolution)
   maxlat_us  slowest single I/O completing in [t0, t1+0.5s]
 ctrl rows: same window length placed half-way between events (noise floor).
-Writes events.csv, summary.txt and (if matplotlib is present) fig_c1_*.png.
+Writes events.csv, ctrl.csv, summary.txt and (if matplotlib is present) fig_c1_*.png.
 """
 import bisect
 import csv
@@ -74,6 +74,10 @@ with open(os.path.join(out, "events.csv"), "w", newline="") as f:
     w = csv.DictWriter(f, fieldnames=list(rows[0]))
     w.writeheader()
     w.writerows(rows)
+with open(os.path.join(out, "ctrl.csv"), "w", newline="") as f:
+    w = csv.DictWriter(f, fieldnames=["round", "vcpus", "stall_ms", "maxlat_us"])
+    w.writeheader()
+    w.writerows(ctrl)
 
 
 def desc(v):
