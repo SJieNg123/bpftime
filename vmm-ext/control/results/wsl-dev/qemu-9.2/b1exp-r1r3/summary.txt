@@ -1,0 +1,36 @@
+== R1
+  cmd time ms           19.01 ±   4.02 (max 25.93, n=8)
+  stall ms               5.50 ±   0.93 (max 7.00, n=8)
+    ctrl (no change)     5.86 ±   0.69 (max 7.00, n=7)
+  max I/O lat us      5385.30 ± 735.16 (max 6339.40, n=8)
+    ctrl (no change)  5574.59 ± 761.07 (max 6583.70, n=7)
+  p99 spike ratio        1.01 ±   0.11 (max 1.20, n=8)
+  effect ms (on)        21.24 ±   4.99 (max 27.47, n=4)
+  effect ms (off)       22.76 ±   7.28 (max 32.34, n=4)
+  missed effects     0/8
+  residual IOPS before/after setup: 637/576
+  residual p99 us before/after:      6056.6/3455.1
+== R2
+  cmd time ms          143.15 ±  62.42 (max 275.72, n=8)
+  stall ms               1.88 ±   0.99 (max 4.00, n=8)
+    ctrl (no change)     2.14 ±   1.35 (max 4.00, n=7)
+  max I/O lat us      1630.00 ± 850.28 (max 3520.80, n=8)
+    ctrl (no change)  2265.63 ±1623.47 (max 4652.80, n=7)
+  p99 spike ratio        0.88 ±   0.42 (max 1.77, n=8)
+  effect ms (on)       154.22 ±  72.24 (max 261.81, n=4)
+  effect ms (off)       41.83 ±   5.44 (max 49.79, n=4)
+  missed effects     0/8
+  residual IOPS before/after setup: 1085/1635
+  residual p99 us before/after:      2430.5/1155.5
+== R3
+  cmd time ms            7.18 ±   1.06 (max 9.02, n=8)
+  stall ms               5.50 ±   1.51 (max 8.00, n=8)
+    ctrl (no change)    11.71 ±  17.36 (max 51.00, n=7)
+  max I/O lat us      5499.44 ±1275.33 (max 7105.50, n=8)
+    ctrl (no change) 11619.09 ±17410.75 (max 50996.50, n=7)
+  p99 spike ratio        0.65 ±   0.14 (max 0.90, n=8)
+  effect ms (on)         8.20 ±   0.92 (max 9.49, n=4)
+  effect ms (off)       17.75 ±   5.97 (max 21.44, n=4)
+  missed effects     0/8
+  residual IOPS before/after setup: 921/759
+  residual p99 us before/after:      3158.3/2788.0

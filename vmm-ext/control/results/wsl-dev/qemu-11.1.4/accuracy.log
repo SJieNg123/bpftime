@@ -1,0 +1,12 @@
+permille  target%  ebpf_injected/seen%  fio_err%   |diff| (pp)
+     100    10.0               10.60      10.60    0.60 OK
+== sector-range rule [409600,411647]: per-1MiB-chunk read results
+  MiB 198: OK
+  MiB 199: OK
+  MiB 200: EIO
+  MiB 201: OK
+  MiB 202: OK
+  expected: only MiB 200 fails (sectors 409600..411647)
+== write to the same range must still work (rule is op=read)
+  write OK (same content written back)
+QEMU alive: yes

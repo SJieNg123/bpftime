@@ -1,0 +1,13 @@
+QEMU crashes: 0 []
+== vCPUs=2  (QEMU threads at first attach: [14])
+  attach_cold  cmd ms      353.98 ±   0.00  p50   353.98  max   353.98  (n=1)
+               stall ms      1.00 ±   0.00  p50     1.00  max     1.00  (n=1)
+               maxlat us   702.80 ±   0.00  p50   702.80  max   702.80  (n=1)
+  attach_warm  cmd ms       33.41 ±   0.00  p50    33.41  max    33.41  (n=1)
+               stall ms      1.00 ±   0.00  p50     1.00  max     1.00  (n=1)
+               maxlat us   908.60 ±   0.00  p50   908.60  max   908.60  (n=1)
+  detach       cmd ms       18.59 ±   2.68  p50    16.70  max    20.49  (n=2)
+               stall ms      1.00 ±   0.00  p50     1.00  max     1.00  (n=2)
+               maxlat us   558.75 ± 343.58  p50   315.80  max   801.70  (n=2)
+  ctrl         stall ms      1.33 ±   0.58  p50     1.00  max     2.00  (n=3)
+               maxlat us   951.27 ± 389.37  p50  1022.50  max  1300.10  (n=3)

@@ -1,0 +1,10 @@
+file bytes:   f3 0f 1e fa 55 4c 8d 05 04 cc 6d 00 b9 5b 00 00 
+memory bytes: f3 0f 1e fa 55 4c 8d 05 04 cc 6d 00 b9 5b 00 00   mapping: r-xp 56f45ec70000-56f45f3eb000 /home/user/src/qemu/build/qemu-system-x86_64
+== 1. fresh QEMU
+@hits: 88885
+@hits: (none printed)
+== attached:   memory bytes: e9 f3 3b 8c 01 4c 8d 05 04 cc 6d 00 b9 5b 00 00   mapping: rwxp 56f45ede8000-56f45ede9000 /home/user/src/qemu/build/qemu-system-x86_64
+== detached:   memory bytes: f3 0f 1e fa 55 4c 8d 05 04 cc 6d 00 b9 5b 00 00   mapping: rwxp 56f45ede8000-56f45ede9000 /home/user/src/qemu/build/qemu-system-x86_64
+== 3. after bpftime attach+detach
+@hits: 0
+@hits: (none printed)

@@ -2,7 +2,7 @@
 
 B1 virtio-blk fault injection、改規則的四種方式 R1–R4（實驗 B-1）、live attach 成本（C1／實驗 B-2）、多 VM 鄰居稅（C2／實驗 B-3），以及 smoke test T5–T7。
 
-**目前所有數字都來自 WSL2 巢狀虛擬化，只能證明流程可行，不能進報告**（規格 1.1）。正式數字要在實體機上用下面的指令重跑。正確性類的結果（注入比例、demo、隔離、T7）不受此限，見 `results/wsl-dev/`。
+**目前所有數字都來自 WSL2 巢狀虛擬化，只能證明流程可行，不能進報告**（規格 1.1）。正式數字要在實體機上用下面的指令重跑。開發期間的數據（含正確性、T7）放在 `results/wsl-dev/`，只能用來寫草稿；整理過的表格見 `REPORT-B-wsl-data.docx`。
 
 ## 0. 準備
 
@@ -102,4 +102,4 @@ QEMU 沒有任何修改。報告裡要揭露這個 patch。T6 證明了：沒有
 | `c1/` | T5、實驗 B-2、`who_stops.sh`、`mainstop.sh` |
 | `c2/` | 實驗 B-3、`interact.sh` |
 | `t6/`、`t7/` | smoke test |
-| `results/wsl-dev/` | WSL 上的正確性與 T7 結果（效能數字不收） |
+| `results/wsl-dev/` | WSL2 開發數據：B-1、C1、C2 的 summary、CSV 和圖，以及正確性與 T7（只能寫草稿，說明見其中的 README） |

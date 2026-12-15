@@ -1,0 +1,5 @@
+round,vcpus,kind,idx,threads,cmd_ms,stall_ms,maxlat_us,note
+1,2,attach_cold,1,14,353.98,1.0,702.8,rc=0 alive=1
+1,2,detach,2,15,20.49,1.0,801.7,rc=0 alive=1
+1,2,attach_warm,3,15,33.41,1.0,908.6,rc=0 alive=1
+1,2,detach,4,13,16.7,1.0,315.8,rc=0 alive=1

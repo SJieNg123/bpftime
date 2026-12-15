@@ -1,0 +1,16 @@
+=== attach(cold)  (vCPUs=4)
+samples=3068 (~0.98 ms apart), threads seen=17
+  tid   23069 qemu-system-x86  stopped total     13.3 ms, longest run     12.4 ms
+all thread names: CPU 0/KVM, CPU 1/KVM, CPU 2/KVM, CPU 3/KVM, IO io-vda, IO io-vdb, IO io-vdc, IO mon_iothread, call_rcu, qemu-system-x86, trace-thread, worker
+=== detach  (vCPUs=4)
+samples=3078 (~0.97 ms apart), threads seen=16
+no thread was ever seen ptrace-stopped
+all thread names: CPU 0/KVM, CPU 1/KVM, CPU 2/KVM, CPU 3/KVM, IO io-vda, IO io-vdb, IO io-vdc, IO mon_iothread, call_rcu, qemu-system-x86, trace-thread, worker
+=== attach(warm)  (vCPUs=4)
+samples=3094 (~0.97 ms apart), threads seen=17
+  tid   23069 qemu-system-x86  stopped total      9.5 ms, longest run      5.5 ms
+all thread names: CPU 0/KVM, CPU 1/KVM, CPU 2/KVM, CPU 3/KVM, IO io-vda, IO io-vdb, IO io-vdc, IO mon_iothread, call_rcu, qemu-system-x86, trace-thread, worker
+=== detach  (vCPUs=4)
+samples=2954 (~1.02 ms apart), threads seen=16
+no thread was ever seen ptrace-stopped
+all thread names: CPU 0/KVM, CPU 1/KVM, CPU 2/KVM, CPU 3/KVM, IO io-vda, IO io-vdb, IO io-vdc, IO mon_iothread, call_rcu, qemu-system-x86, trace-thread, worker

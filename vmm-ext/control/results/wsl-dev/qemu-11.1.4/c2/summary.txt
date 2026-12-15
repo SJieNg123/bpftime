@@ -1,0 +1,11 @@
+== VM1 (traced)
+  N0: IOPS     16312 ±      0 (  +0.0% vs N0)   p99     98.8 ±   0.0 us (  +0.0% vs N0)
+  N1: IOPS     14531 ±      0 ( -10.9% vs N0)   p99    118.3 ±   0.0 us ( +19.7% vs N0)
+  N2: IOPS     15690 ±      0 (  -3.8% vs N0)   p99    113.2 ±   0.0 us ( +14.6% vs N0)
+  N3: IOPS     15491 ±      0 (  -5.0% vs N0)   p99    108.0 ±   0.0 us (  +9.3% vs N0)
+== VM2..N (neighbours)
+  N0: IOPS     15404 ±      0 (  +0.0% vs N0)   p99    100.9 ±   0.0 us (  +0.0% vs N0)
+  N1: IOPS     13411 ±      0 ( -12.9% vs N0)   p99    125.4 ±   0.0 us ( +24.3% vs N0)
+  N2: IOPS     14991 ±      0 (  -2.7% vs N0)   p99    106.0 ±   0.0 us (  +5.1% vs N0)
+  N3: IOPS     15872 ±      0 (  +3.0% vs N0)   p99     97.8 ±   0.0 us (  -3.1% vs N0)
+fio errors: 0

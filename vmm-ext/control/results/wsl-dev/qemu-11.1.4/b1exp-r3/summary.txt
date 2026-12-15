@@ -1,0 +1,12 @@
+== R3
+  cmd time ms            2.05 ±   0.34 (max 2.29, n=2)
+  stall ms               2.50 ±   0.71 (max 3.00, n=2)
+    ctrl (no change)     1.00 ±   0.00 (max 1.00, n=1)
+  max I/O lat us      2186.60 ±1713.60 (max 3398.30, n=2)
+    ctrl (no change)   977.80 ±   0.00 (max 977.80, n=1)
+  p99 spike ratio        1.09 ±   0.15 (max 1.19, n=2)
+  effect ms (on)         1.87 ±   0.00 (max 1.87, n=1)
+  effect ms (off)        8.22 ±   0.00 (max 8.22, n=1)
+  missed effects     0/2
+  residual IOPS before/after setup: 4669/4215
+  residual p99 us before/after:      475.4/475.9
