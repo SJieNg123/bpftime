@@ -38,6 +38,7 @@ B1 virtio-blk fault injection、改規則的四種方式 R1–R4（實驗 B-1）
 | B1 正確性 | `bash b1/accuracy.sh` | 3 分鐘 | 注入比例誤差 ±2pp 以內（規格 3.3）；sector 範圍、讀寫類型只影響符合的 request |
 | B-1：R1–R4 | `ROUNDS=5 PIN=2-5 bash b1-exp/run.sh` | 每輪約 45 分鐘 | `~/results/b1exp/<ts>/`：`changes.csv`、`residual.csv`、`summary.txt` |
 | B-1 圖 | `bash b1-exp/plotrun.sh ~/results/b1exp/<ts>` | 1 分鐘 | 停頓、生效時間的分佈圖，延遲時間軸 |
+| B-1 圖（IEEE） | `python3 b1-exp/plot_b1.py ~/results/b1exp/<ts>` | 1 分鐘 | 指令時間與生效時間的 `fig_b1_change.pdf`（需 SciencePlots） |
 | T5 | `bash c1/t5.sh` | 2 分鐘 | fio 跑的同時 attach、detach |
 | B-2：C1 | `ROUNDS=20 K=10 PIN=2-5 bash c1/c1.sh` | 每輪約 5 分鐘 | `events.csv`、`ctrl.csv`、`summary.txt`、`fig_c1_*.png` |
 | C1 對照 | `IOTHREADS=0 ROUNDS=20 bash c1/c1.sh` | 同上 | QEMU 預設設定下的 attach 停頓 |
@@ -45,6 +46,7 @@ B1 virtio-blk fault injection、改規則的四種方式 R1–R4（實驗 B-1）
 | C1 機制 | `VCPUS=4 bash c1/who_stops.sh`；`N=30 bash c1/mainstop.sh` | 各約 3 分鐘 | 哪些 thread 被停、停多久；只停 main thread 時 guest 看到什麼 |
 | T7 | `bash t7/t7.sh` | 2 分鐘 | `bpftrace -p` 是否隔離 |
 | B-3：C2 | `ROUNDS=5 PIN=1 bash c2/c2.sh` | 每輪約 6 分鐘 | `c2.csv`、`summary.txt`、`fig_c2.png` |
+| C2 圖 | `python3 c2/plot_c2.py <c2 輸出>` | 1 分鐘 | IEEE 格式的 `fig_c2_ieee.pdf`（需 SciencePlots） |
 
 每支腳本會先執行 `b1/build.sh`（輸出到 `.build/`），並把 kernel、QEMU、bpftime 的版本寫進結果目錄的 `env.txt`。要比較的組別都在同一批次中以隨機順序交錯執行（規格 1.3）。fio 的 JSON 和逐筆延遲 log 全部保留在 `~/results/`。
 
