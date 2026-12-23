@@ -34,7 +34,8 @@ host_pane "$H" "$RC"
 quiet_in "$C" "sudo -v && clear"
 quiet_in "$H" "sudo -v && clear"
 say "Demo 3: bpftime sees every I/O in QEMU"
-ready_to_record "Type your sudo password in the two host panes first (each asks once)."
+tmux select-pane -t "$C" # the cursor starts in the pane that asks for the sudo password
+ready_to_record "Type your sudo password in the left pane, then press Ctrl+b and the right arrow and type it in the host pane too."
 
 say "1. bpftime loads a counter on 8 functions of QEMU's virtio-blk I/O path"
 type_in "$C" 'sudo vmm-ext/observe/scripts/t2_count.sh bpftime'

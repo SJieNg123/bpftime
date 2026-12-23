@@ -43,6 +43,7 @@ host_pane "$H" "$RC"
 quiet_in "$L" "clear; tail -n 0 -f $LOG | grep --line-buffered -o '\[b1\].*'"
 guest_pane "$G"
 say "Demo 1: fault injection into a running VM"
+tmux select-pane -t "$H" # the cursor starts in the pane that asks for the sudo password
 ready_to_record "Nothing needs typing in the panes."
 
 say "1. The VM is running. The bpftime program was attached once, all rules are off"

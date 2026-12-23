@@ -42,6 +42,7 @@ quiet_in "$H" "sudo -v && clear"
 quiet_in "$L" "clear; tail -n 0 -f $LOG | grep --line-buffered -o '\[b1\] stats global.*'"
 guest_pane "$G"
 say "Demo 2: live attach to a running VM"
+tmux select-pane -t "$H" # the cursor starts in the pane that asks for the sudo password
 ready_to_record "Type your sudo password in the host pane first (it asks once)."
 
 say "1. QEMU started without bpftime: no agent in its memory"
