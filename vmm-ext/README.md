@@ -9,6 +9,7 @@
 | `observe/` | A 觀測線：A1 追蹤程式和實驗腳本，說明見 `observe/README.md` |
 | `control/` | B 控制與部署線：fault injection、live attach、多 VM 實驗，說明見 `control/RUN-LAB.md` |
 | `baseline/` | 重現論文 Table 3 的 microbenchmark，說明見 `baseline/README.md` |
+| `observer-lab/` | 論文用的實驗：A 的矩陣加上 E1–E5，一個指令跑完。代跑說明見 `observer-lab/RUN-LAB.md` |
 | `run_batch.sh` | 用同一個 build 把基線、A、B 跑成一個批次，見下方「正式批次」 |
 
 整個流程大約需要 2 到 3 小時（主要是編譯 bpftime 和第一次做 guest 映像），正式矩陣另外需要約 12 小時。

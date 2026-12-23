@@ -1,0 +1,32 @@
+Linux (none) 6.1.0-50-amd64 #1 SMP PREEMPT_DYNAMIC Debian 6.1.176-1 (2026-07-02) x86_64 GNU/Linux
+Userspace check starts
+Usage: /root/.bpftime/bpftime [--help] [--version] --install-location VAR {attach,detach,load,start,trace}
+
+Optional arguments:
+  -h, --help              shows help message and exits 
+  -v, --version           prints version information and exits 
+PASS user agent
+PASS user empty
+PASS user clock
+PASS user hit
+PASS user miss
+PASS user count
+PASS user countclock
+PASS user counthit
+PASS user countmiss
+PASS user count8
+PASS user count32
+PASS user ring
+PASS user hist
+PASS user hist8
+PASS user hist32
+PASS user s4
+PASS user s16
+PASS user s64
+PASS capture: 512 reverse-order requests + 128 notifications
+PASS user capture
+PASS user mq
+FIXTURE PASS user
+fixture test exit=0
+[   81.571949] reboot: Power down
+PASS: C to Python raw records, ordinals, all 768 bins, request sums

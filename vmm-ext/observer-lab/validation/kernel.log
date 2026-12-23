@@ -1,0 +1,26 @@
+Linux (none) 6.1.0-50-amd64 #1 SMP PREEMPT_DYNAMIC Debian 6.1.176-1 (2026-07-02) x86_64 GNU/Linux
+Kernel check starts
+PASS kernel empty
+PASS kernel clock
+PASS kernel hit
+PASS kernel miss
+PASS kernel count
+PASS kernel countclock
+PASS kernel counthit
+PASS kernel countmiss
+PASS kernel count8
+PASS kernel count32
+PASS kernel ring
+PASS kernel hist
+PASS kernel hist8
+PASS kernel hist32
+PASS kernel s4
+PASS kernel s16
+PASS kernel s64
+PASS capture: 512 reverse-order requests + 128 notifications
+PASS kernel capture
+PASS kernel mq
+FIXTURE PASS kernel
+fixture test exit=0
+[   32.871992] reboot: Power down
+PASS: C to Python raw records, ordinals, all 768 bins, request sums

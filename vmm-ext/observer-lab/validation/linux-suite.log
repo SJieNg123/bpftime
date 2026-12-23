@@ -1,0 +1,83 @@
+Linux (none) 6.1.0-50-amd64 #1 SMP PREEMPT_DYNAMIC Debian 6.1.176-1 (2026-07-02) x86_64 GNU/Linux
+GNU bash, version 5.2.15(1)-release (x86_64-pc-linux-gnu)
+3.11.2 (main, May 12 2026, 05:17:27) [GCC 12.2.0] 1.24.2
+Experiment 2
+full  experiments=[2]  rounds=5  trials=420
+Experiment 3
+full  experiments=[3]  rounds=5  trials=270
+Experiment 1
+full  experiments=[1]  rounds=5  trials=50
+Experiment 4
+full  experiments=[4]  rounds=5  trials=20
+Experiment 5
+full  experiments=[5]  rounds=5  trials=100
+full  experiments=[2, 3, 1, 4, 5]  rounds=5  trials=695
+block 23 : G0 x30, G2 x30, G3 x30, G4 x30, G5_64 x30, agent x30, clock x30, count x30, count32 x30, count8 x30, countclock x30, counthit x30, countmiss x30, empty x30, hist32 x30, hist8 x30, hit x30, miss x30
+block 14 : G4 x10, G5_16 x10, G5_4 x10, G5_64 x10, capture x10
+block 5 : G0 x20, G2 x20, G3 x20, G4 x20, G5_64 x20, mq x5
+Raw trace cap 281.1 MiB. Timed fio 26300s plus boot, shutdown, fixed-count reads and analysis.
+test_agent_log (__main__.LabTests.test_agent_log) ... ok
+test_boundary_math (__main__.LabTests.test_boundary_math) ... ok
+test_capture (__main__.LabTests.test_capture) ... ok
+test_commands (__main__.LabTests.test_commands) ... ok
+test_failures (__main__.LabTests.test_failures) ... ok
+test_fio (__main__.LabTests.test_fio) ... ok
+test_integration (__main__.LabTests.test_integration) ... SYNTHETIC TEST: 67 valid runs, 0 missing. Results: /tmp/tmphjxan6ra/report
+NOTE: SYNTHETIC TEST: not publication data
+NOTE: Fewer than 5 rounds. No bootstrap intervals.
+NOTE: Some stage tails have fewer than 1000 observations.
+NOTE: Inspect achieved fio depths. Some target depth bins are absent or below 90%.
+NOTE: Some sampling comparisons have fewer than ten expected observations in the top 1%.
+ok
+test_io_guard (__main__.LabTests.test_io_guard) ... ok
+test_legacy (__main__.LabTests.test_legacy) ... A1 4/600 present, 3 retained. See /tmp/tmp5abt22un/legacy
+A1 4/600 present, 0 retained. See /tmp/tmp5abt22un/noraw
+ok
+test_legacy_histograms (__main__.LabTests.test_legacy_histograms) ... ok
+test_linux_capture_files (__main__.LabTests.test_linux_capture_files) ... ok
+test_linux_guest_files (__main__.LabTests.test_linux_guest_files) ... ok
+test_manifest_files (__main__.LabTests.test_manifest_files) ... ok
+test_matrix_sizes (__main__.LabTests.test_matrix_sizes) ... ok
+test_partial (__main__.LabTests.test_partial) ... PARTIAL: 1 valid runs, 13 missing. Results: /tmp/tmpnfhg8dlp/partial
+NOTE: PARTIAL: not publication data
+NOTE: Fewer than 5 rounds. No bootstrap intervals.
+ok
+test_plan (__main__.LabTests.test_plan) ... ok
+test_resume (__main__.LabTests.test_resume) ... ok
+test_rounds (__main__.LabTests.test_rounds) ... ok
+test_ssd_guard (__main__.LabTests.test_ssd_guard) ... Created /tmp/tmp028pq798/new.raw (4096 bytes) sha256=eb0f37675b8683638ec7717b0dd882fe8869d5970f6d5ab089e28e1667989060
+ok
+test_window_rejection (__main__.LabTests.test_window_rejection) ... ok
+
+----------------------------------------------------------------------
+Ran 20 tests in 17.967s
+
+OK
+bash test exit=0
+PASS kernel fixture + Python replay
+PASS user fixture + Python replay
+Fixture logs: /tmp/fixture
+python fixture exit=0
+Offline process and window simulation. C fixture instead of QEMU. Simulated SSH and guest counters. No performance data.
+starting G0
+PASS simulated lifecycle G0
+starting G2
+PASS simulated lifecycle G2
+starting agent
+PASS simulated lifecycle agent
+starting empty
+PASS simulated lifecycle empty
+starting counthit
+PASS simulated lifecycle counthit
+starting G3
+PASS simulated lifecycle G3
+starting G4
+PASS simulated lifecycle G4
+starting hist32
+PASS simulated lifecycle hist32
+starting G5_64
+PASS simulated lifecycle G5_64
+starting capture
+PASS simulated lifecycle capture
+host simulation exit=0
+[  263.788264] reboot: Power down

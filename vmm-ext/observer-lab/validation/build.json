@@ -1,0 +1,50 @@
+{
+  "compiler": "Zig 0.13.0 cc",
+  "libbpf_runtime": "Debian libbpf.so.1.1.2",
+  "linux": "6.1.0-50-amd64",
+  "manifest_config": "sha256:498e26a38004a4117af86306137c348c629c3259402ade812cd8d318235a21f5",
+  "oci_image": "ghcr.io/eunomia-bpf/bpftime",
+  "oci_layers": [
+    "sha256:973cd1c1109b3f09e66de7df94ff94586a69c1363c6fa3ceee2dc99f975cdd55",
+    "sha256:60d685c0692bae85eb50c1593cc9b332950eb5d145e11cfec1b18a5f43d52448"
+  ],
+  "purpose": "Linux x86_64 TCG fixture verification only",
+  "qemu": "Windows QEMU 11.2.0 (v11.2.0-12142-g6a538989ad) accel=tcg",
+  "sha256": {
+    "capture.bpf.o": "adaef3f6d57bfe5637cf05425a0473108c44703cac44a9a29cd466c2a890754b",
+    "clock.bpf.o": "f75eec254c456e82aa2a560e694a60fdb77da2bfa23021f45667db336d7f3783",
+    "count.bpf.o": "979b4dc7dd55f0adf78beb7b7ee25d0ad319c812e6af9c0b51fe7a1eebd7d7df",
+    "count32.bpf.o": "64325692daaa8326e34dec858bc9ac9d0e7fb9133e0072c06f87948aef028783",
+    "count8.bpf.o": "868b4d8df4cbd5f26949af6792285e76d094d950caaaae2a52bfdba59e21c7d7",
+    "countclock.bpf.o": "5e3593eeead48d9245f4d1ff92c9973964b697cb2e5667ceddff14ed550b47c1",
+    "counthit.bpf.o": "8eddd95512d2f31fcccc5988efa6f49dfa48793debfdd3af7e321af8c33b28ff",
+    "countmiss.bpf.o": "3503235850bb81122dce971945ad886057e60a52a43d3f15d524527875e64f3f",
+    "empty.bpf.o": "970574dcd33b9a29ec6feff998e24b3d820460400479898ad395d9bea9af8665",
+    "fixture": "6127948a8a22dc8affa33efa39c05375abaebd936981453fae37acbdb6d2e3a5",
+    "fork/vmm-ext/common/fio/randread_4k.fio": "ddf19a6d4652ea1b54c4eb23199aa354afdca2ca1422b6ba5a2f78284f01b7c4",
+    "fork/vmm-ext/observe/a1_trace.h": "26f47d2a146311da38ceaac71914dd7384bc8911484c6b0144f941578c864c12",
+    "hist.bpf.o": "d91913c30df062eb2ab5adee6ccf43f3f56e1e44335e01dc4e0c08730d3cbb67",
+    "hist32.bpf.o": "d9b764faab75a3281d9ecfe84ee5fcf01d40a5f2f8ae7e0a354653649a691209",
+    "hist8.bpf.o": "78add3ec2ffe6e26334f43fe32aa97a34bf3b8b2d17ef45ee2e3eba0285b280f",
+    "hit.bpf.o": "96056ce95fa3657fc5515140317833e545c7fba8af39fc2136bfee2446be42e8",
+    "loader": "1d160cb4a7f218551e2137e77241ebbadae953a64a124f4271e75d32899b92b0",
+    "miss.bpf.o": "78b20877186f611a92cd1255be75ded9c0ccfbc0e77ffa465eb8ee6dc3457d8f",
+    "mq.bpf.o": "90843147d37b2adc631f3c43bdc07f1f9f584a75d2fbbe1dd012e0bb15d649f8",
+    "ring.bpf.o": "737db0f8fea424ab053fdac735945469fb41657ce4db829ca9c40756b9fb62f6",
+    "s16.bpf.o": "0e60ff2248f37e00d3933cd9a2f75b521849a76089a2cf5ef53d15bd20bda5a5",
+    "s4.bpf.o": "2a0902e8a8f71b3b8c68a74a0f7c3937daef633ad0dfde6a33d1ebf9172e2d06",
+    "s64.bpf.o": "1be0c7fa4f5038934ca446be5b9f3fcacbc09b6fccaee257fdf444ca60cde4f9",
+    "upstream/bpftime.slim": "7872866ffb5ffb4136de666e08295061b20eba66234e1867b293692a2e35d6d6",
+    "upstream/libbpftime-agent.so.slim": "42e56a05e5561b1b14442303389531b00d630e2ef4228a74ea9104c7fb731838",
+    "upstream/libbpftime-syscall-server.so.slim": "300a37ad578eedcd3ce968e972befc465825c734d037a0731a630f026eede011"
+  },
+  "sources": {
+    "common.h": "8dc3a79e50d282e9938bc1213ae35a827d9292ad91f9bb1699a2db5279ab0c8e",
+    "fixture.c": "95b08d59f7aaa8b2d2dfefd39a5b8a5637207579fd394ceb5d571390a22b1dfb",
+    "fixture.sh": "8ca105698eb01188628466fe4620706796cfc52433b1f12fbc8d0ad025fc918e",
+    "guest.py": "3076a72fb261a5ede81046817a0708344972505aa7cb56c8b34d1fc315027e8c",
+    "loader.c": "019c3d2455c382677ef1d672b4088eab49ef5a333324cfb6229c4b057809cee5",
+    "probe.bpf.c": "e9746b606e06ff89761e3f33a4307c9e95eff6a94abe7655924b144df37fd290",
+    "profiles.tsv": "9d8b63c42386fbd7a4364f9778e6eae2fbdd15053dfaed209346d8d4e12b0473"
+  }
+}

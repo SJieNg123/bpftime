@@ -1,0 +1,342 @@
+[
+  {
+    "counters": {
+      "depth_bin_pct": 100.0,
+      "depth_target_per_job": 1,
+      "ios": 1254,
+      "irq": 1254,
+      "merges": 0,
+      "reads": 1254
+    },
+    "expected_logical_backend": "null-co",
+    "guest": {
+      "fio": "fio-3.33",
+      "initial": {
+        "disk": [
+          3,
+          0,
+          24,
+          16,
+          0,
+          0,
+          0,
+          0,
+          0,
+          16,
+          16,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        "irq": 5,
+        "irq_lines": {
+          "25": [
+            0,
+            5
+          ]
+        },
+        "monotonic_ns": 17932247000,
+        "virtio": "virtio0"
+      },
+      "kernel": "6.1.0-50-amd64",
+      "queues": 1,
+      "readonly": false,
+      "ready": true,
+      "serial": "observer-lab"
+    },
+    "guest_exit": 0,
+    "irq_deltas": {
+      "25": 1254
+    },
+    "label": "QEMU TCG guest functionality only. No physical SSD, KVM or probe attached.",
+    "log_sha256": "60785fc80156449252872d593324a7842a0463a1533140d4613325e13c244c99",
+    "spec": {
+      "backend": "null",
+      "group": "G0",
+      "lat_ns": 100000,
+      "qd": 1,
+      "queues": 1,
+      "randseed": 99,
+      "reads": 0,
+      "seconds": 2,
+      "warmup": 1
+    },
+    "test": "guest-q1-d100000-mq1-ro0-fixed0"
+  },
+  {
+    "counters": {
+      "depth_bin_pct": 99.243164,
+      "depth_target_per_job": 32,
+      "ios": 4096,
+      "irq": 4077,
+      "merges": 0,
+      "reads": 4096
+    },
+    "expected_logical_backend": "null-co",
+    "guest": {
+      "fio": "fio-3.33",
+      "initial": {
+        "disk": [
+          3,
+          0,
+          24,
+          12,
+          0,
+          0,
+          0,
+          0,
+          0,
+          12,
+          12,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        "irq": 5,
+        "irq_lines": {
+          "25": [
+            0,
+            5
+          ]
+        },
+        "monotonic_ns": 18765902859,
+        "virtio": "virtio0"
+      },
+      "kernel": "6.1.0-50-amd64",
+      "queues": 1,
+      "readonly": false,
+      "ready": true,
+      "serial": "observer-lab"
+    },
+    "guest_exit": 0,
+    "irq_deltas": {
+      "25": 4077
+    },
+    "label": "QEMU TCG guest functionality only. No physical SSD, KVM or probe attached.",
+    "log_sha256": "804020bd622efbe978217802f9eb5b2e27cb019fcef81a662da384d4266280b4",
+    "spec": {
+      "backend": "null",
+      "group": "G0",
+      "lat_ns": 0,
+      "qd": 32,
+      "queues": 1,
+      "randseed": 99,
+      "reads": 4096,
+      "seconds": 0,
+      "warmup": 1
+    },
+    "test": "guest-q32-d0-mq1-ro0-fixed1"
+  },
+  {
+    "counters": {
+      "depth_bin_pct": 99.49708,
+      "depth_target_per_job": 32,
+      "ios": 6164,
+      "irq": 6075,
+      "merges": 0,
+      "reads": 6164
+    },
+    "expected_logical_backend": "readonly raw over null-co",
+    "guest": {
+      "fio": "fio-3.33",
+      "initial": {
+        "disk": [
+          3,
+          0,
+          24,
+          15,
+          0,
+          0,
+          0,
+          0,
+          0,
+          16,
+          15,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        "irq": 5,
+        "irq_lines": {
+          "25": [
+            0,
+            5
+          ]
+        },
+        "monotonic_ns": 18790316300,
+        "virtio": "virtio0"
+      },
+      "kernel": "6.1.0-50-amd64",
+      "queues": 1,
+      "readonly": true,
+      "ready": true,
+      "serial": "observer-lab"
+    },
+    "guest_exit": 0,
+    "irq_deltas": {
+      "25": 6075
+    },
+    "label": "QEMU TCG guest functionality only. No physical SSD, KVM or probe attached.",
+    "log_sha256": "968cb12107baaef72d7d3bb9d64f48f822826a2febcaf471d36f961963e891db",
+    "spec": {
+      "backend": "raw",
+      "group": "G0",
+      "lat_ns": 0,
+      "qd": 32,
+      "queues": 1,
+      "randseed": 99,
+      "reads": 0,
+      "seconds": 2,
+      "warmup": 1
+    },
+    "test": "guest-q32-d0-mq1-ro1-fixed0"
+  },
+  {
+    "counters": {
+      "depth_bin_pct": 99.811676,
+      "depth_target_per_job": 16,
+      "ios": 15930,
+      "irq": 15354,
+      "merges": 0,
+      "reads": 15930
+    },
+    "expected_logical_backend": "readonly raw over null-co",
+    "guest": {
+      "fio": "fio-3.33",
+      "initial": {
+        "disk": [
+          3,
+          0,
+          24,
+          7,
+          0,
+          0,
+          0,
+          0,
+          0,
+          4,
+          7,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        "irq": 5,
+        "irq_lines": {
+          "25": [
+            5,
+            0
+          ],
+          "26": [
+            0,
+            0
+          ]
+        },
+        "monotonic_ns": 19180746073,
+        "virtio": "virtio0"
+      },
+      "kernel": "6.1.0-50-amd64",
+      "queues": 2,
+      "readonly": true,
+      "ready": true,
+      "serial": "observer-lab"
+    },
+    "guest_exit": 0,
+    "irq_deltas": {
+      "25": 8382,
+      "26": 6972
+    },
+    "label": "QEMU TCG guest functionality only. No physical SSD, KVM or probe attached.",
+    "log_sha256": "efbb0eaccec1b0f792de5a4f4cf5edc652e63e9fc17dc36c2467bc27fa32ca3f",
+    "spec": {
+      "backend": "raw",
+      "group": "G0",
+      "lat_ns": 0,
+      "qd": 32,
+      "queues": 2,
+      "randseed": 99,
+      "reads": 0,
+      "seconds": 2,
+      "warmup": 1
+    },
+    "test": "guest-q32-d0-mq2-ro1-fixed0"
+  },
+  {
+    "counters": {
+      "depth_bin_pct": 99.639828,
+      "depth_target_per_job": 32,
+      "ios": 8607,
+      "irq": 7139,
+      "merges": 0,
+      "reads": 8607
+    },
+    "expected_logical_backend": "null-co",
+    "guest": {
+      "fio": "fio-3.33",
+      "initial": {
+        "disk": [
+          3,
+          0,
+          24,
+          16,
+          0,
+          0,
+          0,
+          0,
+          0,
+          20,
+          16,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        "irq": 5,
+        "irq_lines": {
+          "25": [
+            0,
+            5
+          ]
+        },
+        "monotonic_ns": 19039674168,
+        "virtio": "virtio0"
+      },
+      "kernel": "6.1.0-50-amd64",
+      "queues": 1,
+      "readonly": false,
+      "ready": true,
+      "serial": "observer-lab"
+    },
+    "guest_exit": 0,
+    "irq_deltas": {
+      "25": 7139
+    },
+    "label": "QEMU TCG guest functionality only. No physical SSD, KVM or probe attached.",
+    "log_sha256": "2146f20fd1a8a5344ad07daf809c84c20699a3cc58af74668fdd3cdd8f3090ef",
+    "spec": {
+      "backend": "null",
+      "group": "G0",
+      "lat_ns": 10000,
+      "qd": 32,
+      "queues": 1,
+      "randseed": 99,
+      "reads": 0,
+      "seconds": 2,
+      "warmup": 1
+    },
+    "test": "guest-q32-d10000-mq1-ro0-fixed0"
+  }
+]

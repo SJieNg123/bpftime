@@ -1,0 +1,21 @@
+# object     path       sample  extra_clock_calls
+empty        EMPTY      1       0
+clock        CLOCK_ONLY 1       0
+hit          HIT        1       0
+miss         MISS       1       0
+count        COUNT      1       0
+countclock   COUNT_CLOCK 1      0
+counthit     COUNT_HIT   1      0
+countmiss    COUNT_MISS  1      0
+count8       COUNT      1       8
+count32      COUNT      1       32
+ring         RING       1       0
+hist         HIST       1       0
+hist8        HIST       1       8
+hist32       HIST       1       32
+s4           HIST       4       0
+s16          HIST       16      0
+s64          HIST       64      0
+capture      CAPTURE    1       0
+mq           MQ         1       0
+
